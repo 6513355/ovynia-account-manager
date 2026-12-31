@@ -420,7 +420,7 @@
       en: "QQ Group 3 (1138663613)",
     },
     wechat2: {
-      src: "./assets/community-wechat-qr-2.jpg",
+      src: "./assets/community-wechat-qr-2.jpg?v=20261231",
       zh: "微信交流 4群（扫码入群）",
       en: "WeChat Group 4 (Scan to join)",
     },
