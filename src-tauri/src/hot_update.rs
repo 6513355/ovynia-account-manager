@@ -13,11 +13,11 @@ use tauri::Emitter;
 use url::Url;
 
 const FRONTEND_SIGN_PREFIX: &str = "DHFND1";
-const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
+const RAW_SERVER_URL: &str = match option_env!("OVYNIA_SERVER_URL") {
   Some(v) => v,
   None => "",
 };
-const PRO_PUBLIC_KEY_B64: &str = match option_env!("DIEHAO_PRO_PUBLIC_KEY_B64") {
+const PRO_PUBLIC_KEY_B64: &str = match option_env!("OVYNIA_PRO_PUBLIC_KEY_B64") {
   Some(v) => v,
   None => "",
 };

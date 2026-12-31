@@ -30,10 +30,10 @@ type NodeProbe = (String, String, Result<(u64, String), String>);
 
 #[cfg(target_os = "ios")]
 extern "C" {
-  fn DiehaoSingBoxStart(config: *const c_char, error: *mut c_char, capacity: usize) -> usize;
-  fn DiehaoSingBoxStop(handle: usize);
-  fn DiehaoSingBoxValidateOutbound(config: *const c_char, error: *mut c_char, capacity: usize) -> i32;
-  fn DiehaoSingBoxDelayTest(
+  fn OvyniaSingBoxStart(config: *const c_char, error: *mut c_char, capacity: usize) -> usize;
+  fn OvyniaSingBoxStop(handle: usize);
+  fn OvyniaSingBoxValidateOutbound(config: *const c_char, error: *mut c_char, capacity: usize) -> i32;
+  fn OvyniaSingBoxDelayTest(
     handle: usize,
     outbound_tag: *const c_char,
     probe_url: *const c_char,
@@ -45,17 +45,17 @@ extern "C" {
 
 #[cfg(target_os = "ios")]
 fn engine_api() -> Result<(Start, Stop), String> {
-  Ok((DiehaoSingBoxStart, DiehaoSingBoxStop))
+  Ok((OvyniaSingBoxStart, OvyniaSingBoxStop))
 }
 
 #[cfg(target_os = "ios")]
 fn validate_outbound_fn() -> Option<ValidateOutbound> {
-  Some(DiehaoSingBoxValidateOutbound)
+  Some(OvyniaSingBoxValidateOutbound)
 }
 
 #[cfg(target_os = "ios")]
 fn delay_test_fn() -> Option<DelayTest> {
-  Some(DiehaoSingBoxDelayTest)
+  Some(OvyniaSingBoxDelayTest)
 }
 
 #[cfg(target_os = "ios")]
@@ -81,33 +81,33 @@ fn android_engine_api() -> Result<&'static AndroidEngineApi, String> {
   static API: OnceLock<Result<AndroidEngineApi, String>> = OnceLock::new();
   API.get_or_init(|| unsafe {
     let load_error = |error| format!("加载移动端 sing-box 失败: {error}");
-    let library = Library::new("libdiehao_sing_box.so").map_err(load_error)?;
+    let library = Library::new("libovynia_sing_box.so").map_err(load_error)?;
     let start = *library
-      .get::<Start>(b"DiehaoSingBoxStart\0")
+      .get::<Start>(b"OvyniaSingBoxStart\0")
       .map_err(load_error)?;
-    let stop = *library.get::<Stop>(b"DiehaoSingBoxStop\0").map_err(load_error)?;
+    let stop = *library.get::<Stop>(b"OvyniaSingBoxStop\0").map_err(load_error)?;
     let validate_outbound = library
-      .get::<ValidateOutbound>(b"DiehaoSingBoxValidateOutbound\0")
+      .get::<ValidateOutbound>(b"OvyniaSingBoxValidateOutbound\0")
       .ok()
       .map(|s| *s);
     let delay_test = library
-      .get::<DelayTest>(b"DiehaoSingBoxDelayTest\0")
+      .get::<DelayTest>(b"OvyniaSingBoxDelayTest\0")
       .ok()
       .map(|s| *s);
     let set_bypass_network = library
-      .get::<SetBypassNetwork>(b"DiehaoSingBoxSetBypassNetwork\0")
+      .get::<SetBypassNetwork>(b"OvyniaSingBoxSetBypassNetwork\0")
       .ok()
       .map(|s| *s);
     let ensure_protect_server = library
-      .get::<EnsureProtectServer>(b"DiehaoSingBoxEnsureProtectServer\0")
+      .get::<EnsureProtectServer>(b"OvyniaSingBoxEnsureProtectServer\0")
       .ok()
       .map(|s| *s);
     let protect_fail_count = library
-      .get::<ProtectFailCount>(b"DiehaoSingBoxProtectFailCount\0")
+      .get::<ProtectFailCount>(b"OvyniaSingBoxProtectFailCount\0")
       .ok()
       .map(|s| *s);
     let probe_protect = library
-      .get::<ProbeProtect>(b"DiehaoSingBoxProbeProtect\0")
+      .get::<ProbeProtect>(b"OvyniaSingBoxProbeProtect\0")
       .ok()
       .map(|s| *s);
     Ok(AndroidEngineApi {

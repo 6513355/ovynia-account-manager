@@ -8,11 +8,11 @@ const coreRoot = path.resolve(scriptDir, "..");
 
 function resolveProRoot() {
   const candidates = [];
-  if (process.env.DIEHAO_PRO_DIR?.trim()) {
-    candidates.push(path.resolve(process.env.DIEHAO_PRO_DIR.trim()));
+  if (process.env.OVYNIA_PRO_DIR?.trim()) {
+    candidates.push(path.resolve(process.env.OVYNIA_PRO_DIR.trim()));
   }
   candidates.push(path.join(coreRoot, ".pro-overlay"));
-  candidates.push(path.resolve(coreRoot, "..", "diehao-pro"));
+  candidates.push(path.resolve(coreRoot, "..", "ovynia-pro"));
 
   for (const dir of candidates) {
     if (fs.existsSync(path.join(dir, "scripts", "apply-pro.mjs"))) {
@@ -20,8 +20,8 @@ function resolveProRoot() {
     }
   }
   console.error(
-    `[tauri-pro] 未找到 diehao-pro 仓库（已检查: ${candidates.join(", ")}）。\n` +
-      `请通过 DIEHAO_PRO_DIR 环境变量指定路径，或将其放在与当前仓库同级的 ../diehao-pro。`
+    `[tauri-pro] 未找到 ovynia-pro 仓库（已检查: ${candidates.join(", ")}）。\n` +
+      `请通过 OVYNIA_PRO_DIR 环境变量指定路径，或将其放在与当前仓库同级的 ../ovynia-pro。`
   );
   process.exit(1);
 }
@@ -93,8 +93,8 @@ function bridgeBinaryExists(targets) {
   if (targets.length === 0) return false;
   return targets.every((t) => {
     const outName = t.includes("windows")
-      ? `diehao-social-bridge-${t}.exe`
-      : `diehao-social-bridge-${t}`;
+      ? `ovynia-social-bridge-${t}.exe`
+      : `ovynia-social-bridge-${t}`;
     return fs.existsSync(path.join(binDir, outName));
   });
 }
@@ -120,7 +120,7 @@ function ensureSidecars(proRoot, targets, rebuildBridge, skipBridge, strictBridg
   }
 
   if (skipBridge) {
-    console.log("[tauri-pro] skipped diehao-social-bridge (--skip-bridge)");
+    console.log("[tauri-pro] skipped ovynia-social-bridge (--skip-bridge)");
     return bridgeBinaryExists(supportedTargets);
   }
 
@@ -133,15 +133,15 @@ function ensureSidecars(proRoot, targets, rebuildBridge, skipBridge, strictBridg
   const srcMtime = latestMtimeMs(bridgeDir, new Set(["bin", ".git"]));
   const needsBuild = rebuildBridge || supportedTargets.some((t) => {
     const outName = t.includes("windows")
-      ? `diehao-social-bridge-${t}.exe`
-      : `diehao-social-bridge-${t}`;
+      ? `ovynia-social-bridge-${t}.exe`
+      : `ovynia-social-bridge-${t}`;
     const binPath = path.join(binDir, outName);
     if (!fs.existsSync(binPath)) return true;
     return fs.statSync(binPath).mtimeMs < srcMtime;
   });
 
   if (needsBuild) {
-    console.log(`[tauri-pro] building diehao-social-bridge (${supportedTargets.join(", ")})...`);
+    console.log(`[tauri-pro] building ovynia-social-bridge (${supportedTargets.join(", ")})...`);
     const res = spawnSync(
       process.execPath,
       [buildBridgeScript, "--targets", supportedTargets.join(","), "--out-dir", binDir],
@@ -152,12 +152,12 @@ function ensureSidecars(proRoot, targets, rebuildBridge, skipBridge, strictBridg
         process.exit(res.status ?? 1);
       }
       console.warn(
-        "[tauri-pro] diehao-social-bridge 构建失败，将改用 tauri.desktop.conf.json（Pro 其余功能仍可正常调试，如需社交桥接请安装 Go 1.26 或检查 GOPROXY 后重试）"
+        "[tauri-pro] ovynia-social-bridge 构建失败，将改用 tauri.desktop.conf.json（Pro 其余功能仍可正常调试，如需社交桥接请安装 Go 1.26 或检查 GOPROXY 后重试）"
       );
       return false;
     }
   } else {
-    console.log(`[tauri-pro] diehao-social-bridge up to date (${supportedTargets.join(", ")})`);
+    console.log(`[tauri-pro] ovynia-social-bridge up to date (${supportedTargets.join(", ")})`);
   }
   return bridgeBinaryExists(supportedTargets);
 }
@@ -283,7 +283,7 @@ function main() {
   const tauriArgs = ensureConfigArg(passthrough, hasBridge);
   const env = {
     ...process.env,
-    DIEHAO_EDITION: process.env.DIEHAO_EDITION || "official",
+    OVYNIA_EDITION: process.env.OVYNIA_EDITION || "official",
   };
 
   if (cmd === "build") {
@@ -303,7 +303,7 @@ function main() {
     process.exit(exitCode);
   }
 
-  // dev mode with live watcher syncing diehao-pro edits into the overlay
+  // dev mode with live watcher syncing ovynia-pro edits into the overlay
   const stopWatchers = startProWatchers(proRoot);
   const child = spawn(npmCmd, ["run", "tauri", "--", "dev", ...tauriArgs], {
     cwd: coreRoot,

@@ -7,20 +7,20 @@ use tauri::Emitter;
 use url::Url;
 
 const LATEST_MANIFEST_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/latest.json";
+  "https://ovynia.com/releases/latest.json";
 const LATEST_COMMUNITY_MANIFEST_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/latest-community.json";
+  "https://ovynia.com/releases/latest-community.json";
 const GITHUB_LATEST_API_URL: &str =
-  "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases/latest";
+  "https://ovynia.com/releases/latest";
 const GITHUB_RELEASES_LIST_API_URL: &str =
-  "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases?per_page=20";
+  "https://ovynia.com/releases";
 const RELEASES_PAGE_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases";
-const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
+  "https://ovynia.com/releases";
+const RAW_SERVER_URL: &str = match option_env!("OVYNIA_SERVER_URL") {
   Some(v) => v,
   None => "",
 };
-const RAW_EDITION: &str = match option_env!("DIEHAO_EDITION") {
+const RAW_EDITION: &str = match option_env!("OVYNIA_EDITION") {
   Some(v) => v,
   None => "",
 };
@@ -468,7 +468,7 @@ async fn fetch_server_min_version_policy(
   let raw_payload = val.get("rawPayload").and_then(|v| v.as_str()).unwrap_or("");
   let version = val.get("version").and_then(|v| v.as_i64()).unwrap_or(0);
   let signature = val.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-  const PRO_PK: &str = match option_env!("DIEHAO_PRO_PUBLIC_KEY_B64") {
+  const PRO_PK: &str = match option_env!("OVYNIA_PRO_PUBLIC_KEY_B64") {
     Some(v) => v,
     None => "",
   };
@@ -1512,9 +1512,9 @@ pub async fn open_external_url(app: &AppHandle, raw_url: &str) -> Result<(), Str
 }
 
 const COMMUNITY_QR_JSON_URL: &str =
-  "https://raw.githubusercontent.com/ldjx7/multi-agent-account-manager/main/community.json";
+  "https://ovynia.com/community.json";
 const COMMUNITY_DISCUSSIONS_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/discussions";
+  "https://ovynia.com";
 const COMMUNITY_TELEGRAM_URL: &str = "https://t.me/+MvesIGdQFGxiODk9";
 const MAX_QR_IMAGE_BYTES: usize = 2 * 1024 * 1024;
 static COMMUNITY_QR_CACHE: tokio::sync::OnceCell<
@@ -1558,7 +1558,7 @@ struct RemoteCommunityConfig {
 
 fn fallback_community_qr() -> CommunityQrInfo {
   CommunityQrInfo {
-    title: "加入「叠号」AI交流群".to_string(),
+    title: "加入「Ovynia」AI交流群".to_string(),
     subtitle: "问题反馈 · 许愿新 AI 平台适配 · 交流多账号玩法".to_string(),
     qr_data_url: None,
     wechat_qr_data_url: None,
@@ -1724,7 +1724,7 @@ pub async fn fetch_community_qr(force: bool) -> Result<CommunityQrInfo, String> 
 }
 
 const SPECIAL_THANKS_JSON_URL: &str =
-  "https://raw.githubusercontent.com/ldjx7/multi-agent-account-manager/main/thanks.json";
+  "https://ovynia.com/thanks.json";
 const MAX_THANKS_AVATAR_BYTES: usize = 512 * 1024;
 static SPECIAL_THANKS_CACHE: tokio::sync::OnceCell<
   tokio::sync::Mutex<Option<(std::time::Instant, SpecialThanksInfo)>>,
@@ -1904,7 +1904,7 @@ fn build_thanks_base(cfg: &RemoteThanksConfig, source: &str) -> SpecialThanksInf
       .as_deref()
       .map(str::trim)
       .filter(|s| !s.is_empty())
-      .unwrap_or("感谢每一位赞赏与支持「叠号」的朋友")
+      .unwrap_or("感谢每一位赞赏与支持「Ovynia」的朋友")
       .to_string(),
     footer_tip: cfg
       .footer_tip
@@ -2130,7 +2130,7 @@ mod tests {
   fn select_github_asset_isolates_official_and_community() {
     let make = |name: &str| GithubAsset {
       name: name.to_string(),
-      browser_download_url: format!("https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/{name}"),
+      browser_download_url: format!("https://ovynia.com/releases/download/v0.9.16/{name}"),
       size: 100,
       digest: None,
     };
@@ -2186,47 +2186,47 @@ mod tests {
   fn edition_asset_guard_blocks_cross_edition_urls() {
     assert!(!is_asset_allowed_for_edition(
       "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.15/account-manager-community-windows-x64-setup.exe",
+      "https://ovynia.com/releases/download/v0.9.15/account-manager-community-windows-x64-setup.exe",
       None
     ));
     assert!(!is_asset_allowed_for_edition(
       "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-windows-x64-setup.exe",
+      "https://ovynia.com/releases/download/v0.9.16-community/community-windows-x64-setup.exe",
       Some("community-windows-x64-setup.exe")
     ));
     assert!(is_asset_allowed_for_edition(
       "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-windows-x64-setup.exe",
+      "https://ovynia.com/releases/download/v0.9.16/account-manager-windows-x64-setup.exe",
       Some("account-manager-windows-x64-setup.exe")
     ));
     assert!(!is_asset_allowed_for_edition(
       "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-windows-x64-setup.exe",
+      "https://ovynia.com/releases/download/v0.9.16/account-manager-windows-x64-setup.exe",
       Some("account-manager-windows-x64-setup.exe")
     ));
     assert!(is_asset_allowed_for_edition(
       "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-windows-x64-setup.exe",
+      "https://ovynia.com/releases/download/v0.9.16-community/community-windows-x64-setup.exe",
       Some("community-windows-x64-setup.exe")
     ));
     assert!(!is_asset_allowed_for_edition(
       "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-linux-x64.AppImage",
+      "https://ovynia.com/releases/download/v0.9.16-community/community-linux-x64.AppImage",
       Some("community-linux-x64.AppImage")
     ));
     assert!(is_asset_allowed_for_edition(
       "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-linux-x64.AppImage",
+      "https://ovynia.com/releases/download/v0.9.16/account-manager-linux-x64.AppImage",
       Some("account-manager-linux-x64.AppImage")
     ));
     assert!(!is_asset_allowed_for_edition(
       "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-linux-x64.AppImage",
+      "https://ovynia.com/releases/download/v0.9.16/account-manager-linux-x64.AppImage",
       Some("account-manager-linux-x64.AppImage")
     ));
     assert!(is_asset_allowed_for_edition(
       "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-linux-x64.AppImage",
+      "https://ovynia.com/releases/download/v0.9.16-community/community-linux-x64.AppImage",
       Some("community-linux-x64.AppImage")
     ));
   }

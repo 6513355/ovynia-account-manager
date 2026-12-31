@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Mutex, OnceCell};
 use url::Url;
 
-const PRO_PUBLIC_KEY_B64: &str = match option_env!("DIEHAO_PRO_PUBLIC_KEY_B64") {
+const PRO_PUBLIC_KEY_B64: &str = match option_env!("OVYNIA_PRO_PUBLIC_KEY_B64") {
   Some(v) => v,
   None => "",
 };
@@ -531,15 +531,8 @@ fn is_allowed_server_base(raw: &str) -> Option<String> {
   }
 }
 
-pub fn resolve_welfare_base_url(fallback_url: Option<&str>) -> Option<(String, bool)> {
-  if let Some(official) = crate::self_hosted_sync::official_server_url() {
-    if let Some(clean) = is_allowed_server_base(&official) {
-      return Some((clean, true));
-    }
-  }
-  if let Some(fb) = fallback_url.and_then(is_allowed_server_base) {
-    return Some((fb, false));
-  }
+pub fn resolve_welfare_base_url(_fallback_url: Option<&str>) -> Option<(String, bool)> {
+  // Ovynia white-label: ads/announcements/lottery disabled
   None
 }
 
@@ -1842,7 +1835,7 @@ mod tests {
   #[tokio::test]
   async fn fallback_cached_sponsors_no_cold_start_and_respects_expiry_and_scope() {
     let lock = Mutex::new(None);
-    let key = "https://api.diehao.top|anon|zh-CN";
+    let key = "https://api.ovynia.top|anon|zh-CN";
     assert!(!fallback_cached_sponsors(&lock, key, 0).await.enabled);
 
     let future_end = now_ms_i64() + 60_000;
@@ -1859,7 +1852,7 @@ mod tests {
     assert!(hit.enabled);
     assert_eq!(hit.items.len(), 1);
 
-    assert!(!fallback_cached_sponsors(&lock, "https://api.diehao.top|tok1|zh-CN", 0).await.enabled);
+    assert!(!fallback_cached_sponsors(&lock, "https://api.ovynia.top|tok1|zh-CN", 0).await.enabled);
 
     let expired_payload = sample_payload(now_ms_i64() - 1000);
     lock.lock().await.as_mut().unwrap().payload = expired_payload;

@@ -162,9 +162,9 @@ jobs:
         run: node .pro-overlay/scripts/build-social-bridge.mjs --targets ${{ matrix.targets }} --out-dir src-tauri/binaries
       - if: matrix.name != 'Ubuntu'
         env:
-          DIEHAO_EDITION: official
-          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
-          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          OVYNIA_EDITION: official
+          OVYNIA_SERVER_URL: ${{ secrets.OVYNIA_SERVER_URL }}
+          OVYNIA_PRO_PUBLIC_KEY_B64: ${{ secrets.OVYNIA_PRO_PUBLIC_KEY_B64 }}
           MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.name == 'macOS' && '13.0' || '' }}
         run: npm run tauri -- build ${{ matrix.build }} --config ${{ steps.pro_overlay.outputs.enabled == 'true' && 'src-tauri/tauri.desktop.pro.conf.json' || 'src-tauri/tauri.desktop.conf.json' }} --ci
@@ -172,9 +172,9 @@ jobs:
         if: matrix.name == 'Ubuntu'
         shell: bash
         env:
-          DIEHAO_EDITION: official
-          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
-          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          OVYNIA_EDITION: official
+          OVYNIA_SERVER_URL: ${{ secrets.OVYNIA_SERVER_URL }}
+          OVYNIA_PRO_PUBLIC_KEY_B64: ${{ secrets.OVYNIA_PRO_PUBLIC_KEY_B64 }}
           MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
           APPIMAGE_EXTRACT_AND_RUN: '1'
           NO_STRIP: 'true'
@@ -217,8 +217,8 @@ jobs:
           app_name=$(basename "$app_path")
           if [ -n "${MACOS_SELF_SIGN_P12_B64:-}" ] && [ -n "${MACOS_SELF_SIGN_PASSWORD:-}" ]; then
             umask 077
-            sign_p12="$RUNNER_TEMP/diehao-self-sign.p12"
-            sign_kc="$RUNNER_TEMP/diehao-self-sign.keychain-db"
+            sign_p12="$RUNNER_TEMP/ovynia-self-sign.p12"
+            sign_kc="$RUNNER_TEMP/ovynia-self-sign.keychain-db"
             sign_kc_pass=$(openssl rand -hex 16)
             cleanup_sign() {
               security delete-keychain "$sign_kc" >/dev/null 2>&1 || true
@@ -232,7 +232,7 @@ jobs:
             security import "$sign_p12" -k "$sign_kc" -P "$MACOS_SELF_SIGN_PASSWORD" -A -T /usr/bin/codesign
             security list-keychains -d user -s "$sign_kc" login.keychain-db
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$sign_kc_pass" "$sign_kc" >/dev/null
-            codesign --force --deep --sign "Diehao Code Signing" --keychain "$sign_kc" "$app_path"
+            codesign --force --deep --sign "Ovynia Code Signing" --keychain "$sign_kc" "$app_path"
             codesign --verify --deep --strict --verbose=2 "$app_path"
             codesign -dv -r - "$app_path" 2>&1 || true
             cleanup_sign
@@ -252,7 +252,7 @@ jobs:
           size_mb=$((stage_mb * 2 + 128))
           ok=0
           for attempt in 1 2 3 4 5; do
-            if hdiutil create -volname "叠号" -srcfolder "$dmg_stage" -size "${size_mb}m" -fs HFS+ -ov -format UDZO "$dmg_out"; then
+            if hdiutil create -volname "Ovynia" -srcfolder "$dmg_stage" -size "${size_mb}m" -fs HFS+ -ov -format UDZO "$dmg_out"; then
               ok=1
               break
             fi
@@ -351,14 +351,14 @@ jobs:
       - name: Build pure open-source desktop package
         if: matrix.name != 'Ubuntu'
         env:
-          DIEHAO_EDITION: community
+          OVYNIA_EDITION: community
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.name == 'macOS' && '13.0' || '' }}
         run: npm run tauri -- build ${{ matrix.build }} --config src-tauri/tauri.desktop.conf.json --ci
       - name: Build pure open-source Linux desktop package
         if: matrix.name == 'Ubuntu'
         shell: bash
         env:
-          DIEHAO_EDITION: community
+          OVYNIA_EDITION: community
           APPIMAGE_EXTRACT_AND_RUN: '1'
           NO_STRIP: 'true'
           CARGO_TERM_COLOR: never
@@ -400,8 +400,8 @@ jobs:
           app_name=$(basename "$app_path")
           if [ -n "${MACOS_SELF_SIGN_P12_B64:-}" ] && [ -n "${MACOS_SELF_SIGN_PASSWORD:-}" ]; then
             umask 077
-            sign_p12="$RUNNER_TEMP/diehao-self-sign.p12"
-            sign_kc="$RUNNER_TEMP/diehao-self-sign.keychain-db"
+            sign_p12="$RUNNER_TEMP/ovynia-self-sign.p12"
+            sign_kc="$RUNNER_TEMP/ovynia-self-sign.keychain-db"
             sign_kc_pass=$(openssl rand -hex 16)
             cleanup_sign() {
               security delete-keychain "$sign_kc" >/dev/null 2>&1 || true
@@ -415,7 +415,7 @@ jobs:
             security import "$sign_p12" -k "$sign_kc" -P "$MACOS_SELF_SIGN_PASSWORD" -A -T /usr/bin/codesign
             security list-keychains -d user -s "$sign_kc" login.keychain-db
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$sign_kc_pass" "$sign_kc" >/dev/null
-            codesign --force --deep --sign "Diehao Code Signing" --keychain "$sign_kc" "$app_path"
+            codesign --force --deep --sign "Ovynia Code Signing" --keychain "$sign_kc" "$app_path"
             codesign --verify --deep --strict --verbose=2 "$app_path"
             codesign -dv -r - "$app_path" 2>&1 || true
             cleanup_sign
@@ -435,7 +435,7 @@ jobs:
           size_mb=$((stage_mb * 2 + 128))
           ok=0
           for attempt in 1 2 3 4 5; do
-            if hdiutil create -volname "叠号社区版" -srcfolder "$dmg_stage" -size "${size_mb}m" -fs HFS+ -ov -format UDZO "$dmg_out"; then
+            if hdiutil create -volname "Ovynia社区版" -srcfolder "$dmg_stage" -size "${size_mb}m" -fs HFS+ -ov -format UDZO "$dmg_out"; then
               ok=1
               break
             fi
@@ -543,7 +543,7 @@ jobs:
           for key in ("app_name", "main_activity_title"):
               txt = re.sub(
                   rf'(<string name="{key}">)[^<]*(</string>)',
-                  r'\1Diehao\2',
+                  r'\1Ovynia\2',
                   txt,
               )
           en_strings.write_text(txt, encoding="utf-8")
@@ -553,7 +553,7 @@ jobs:
           for key in ("app_name", "main_activity_title"):
               zh_txt = re.sub(
                   rf'(<string name="{key}">)[^<]*(</string>)',
-                  r'\1叠号\2',
+                  r'\1Ovynia\2',
                   zh_txt,
               )
           (zh_dir / "strings.xml").write_text(zh_txt, encoding="utf-8")
@@ -607,9 +607,9 @@ jobs:
       - name: Build test APK
         if: env.APK_VARIANT == 'debug'
         env:
-          DIEHAO_EDITION: official
-          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
-          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          OVYNIA_EDITION: official
+          OVYNIA_SERVER_URL: ${{ secrets.OVYNIA_SERVER_URL }}
+          OVYNIA_PRO_PUBLIC_KEY_B64: ${{ secrets.OVYNIA_PRO_PUBLIC_KEY_B64 }}
           MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
         run: |
           extra_args=()
@@ -655,9 +655,9 @@ jobs:
       - name: Build release APK
         if: env.APK_VARIANT == 'release'
         env:
-          DIEHAO_EDITION: official
-          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
-          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          OVYNIA_EDITION: official
+          OVYNIA_SERVER_URL: ${{ secrets.OVYNIA_SERVER_URL }}
+          OVYNIA_PRO_PUBLIC_KEY_B64: ${{ secrets.OVYNIA_PRO_PUBLIC_KEY_B64 }}
           MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
         run: |
           extra_args=()
@@ -813,7 +813,7 @@ jobs:
           for key in ("app_name", "main_activity_title"):
               txt = re.sub(
                   rf'(<string name="{key}">)[^<]*(</string>)',
-                  r'\1Diehao\2',
+                  r'\1Ovynia\2',
                   txt,
               )
           en_strings.write_text(txt, encoding="utf-8")
@@ -823,7 +823,7 @@ jobs:
           for key in ("app_name", "main_activity_title"):
               zh_txt = re.sub(
                   rf'(<string name="{key}">)[^<]*(</string>)',
-                  r'\1叠号\2',
+                  r'\1Ovynia\2',
                   zh_txt,
               )
           (zh_dir / "strings.xml").write_text(zh_txt, encoding="utf-8")
@@ -877,7 +877,7 @@ jobs:
       - name: Build Community test APK
         if: env.APK_VARIANT == 'debug'
         env:
-          DIEHAO_EDITION: community
+          OVYNIA_EDITION: community
         run: |
           ok=0
           for attempt in 1 2 3; do
@@ -897,7 +897,7 @@ jobs:
       - name: Build Community release APK
         if: env.APK_VARIANT == 'release'
         env:
-          DIEHAO_EDITION: community
+          OVYNIA_EDITION: community
         run: |
           ok=0
           for attempt in 1 2 3; do
@@ -1063,9 +1063,9 @@ jobs:
       - run: npm ci
       - name: Build unsigned iOS IPA
         env:
-          DIEHAO_EDITION: official
-          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
-          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          OVYNIA_EDITION: official
+          OVYNIA_SERVER_URL: ${{ secrets.OVYNIA_SERVER_URL }}
+          OVYNIA_PRO_PUBLIC_KEY_B64: ${{ secrets.OVYNIA_PRO_PUBLIC_KEY_B64 }}
           MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
         run: bash scripts/build-ios-ipa.sh
       - uses: actions/upload-artifact@v7
@@ -1175,7 +1175,7 @@ jobs:
             --arg notes "$notes" \
             --arg pub_date "$pub_date" \
             --arg release_page_url "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}" \
-            --arg min_supported_version "${{ vars.DIEHAO_MIN_SUPPORTED_VERSION || '0.9.7' }}" \
+            --arg min_supported_version "${{ vars.OVYNIA_MIN_SUPPORTED_VERSION || '0.9.7' }}" \
             --arg mac_url "${base_url}/account-manager-macos-universal.app.tar.gz" \
             --arg mac_sha "$mac_sha" \
             --argjson mac_size "$mac_size" \
@@ -1243,7 +1243,7 @@ jobs:
             echo "## 版本说明与可验证性"
             echo "- **源码提交**：\`${GITHUB_SHA}\`"
             echo "- **官方版（本页面 \`account-manager-*\`）**：包含官方私有扩展（Pro 功能）与官方服务地址配置；匿名使用统计默认开启（可在设置中随时关闭，使用每日轮换匿名 ID，不携带云账号 Token）。"
-            echo "- **社区版（独立发布页）**：为避免客户端误更新覆盖，纯开源社区版安装包将单独发布至 [叠号社区版 ${ctag}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${ctag})。"
+            echo "- **社区版（独立发布页）**：为避免客户端误更新覆盖，纯开源社区版安装包将单独发布至 [Ovynia社区版 ${ctag}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${ctag})。"
             echo "- **校验文件**：\`SHA256SUMS.txt\`；网络请求与隐私清单见仓库 \`PRIVACY.md\`。"
           } > "$pub_dir/release-notes.txt"
       - name: Create or update official GitHub Release
@@ -1265,7 +1265,7 @@ jobs:
           )
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
-            gh release edit "$RELEASE_TAG" --title "叠号 $RELEASE_TAG" --notes-file "$pub_dir/release-notes.txt" --latest
+            gh release edit "$RELEASE_TAG" --title "Ovynia $RELEASE_TAG" --notes-file "$pub_dir/release-notes.txt" --latest
           else
             extra_args=()
             if [ "${{ github.ref_type }}" != "tag" ]; then
@@ -1274,7 +1274,7 @@ jobs:
             gh release create "$RELEASE_TAG" "${files[@]}" \
               "${extra_args[@]}" \
               --latest \
-              --title "叠号 $RELEASE_TAG" \
+              --title "Ovynia $RELEASE_TAG" \
               --notes-file "$pub_dir/release-notes.txt"
           fi
 
@@ -1419,10 +1419,10 @@ jobs:
           {
             printf '%s\n' "$notes"
             echo ""
-            echo "## 叠号社区版（纯开源构建）"
+            echo "## Ovynia社区版（纯开源构建）"
             echo "- **源码提交**：\`${GITHUB_SHA}\`"
             echo "- 仅由公开仓库源码构建，**不注入**任何私有扩展，**不配置**官方服务地址（无官方遥测、无官方热更、无公告/赞助商接口）。"
-            echo "- 官方版请前往 [叠号 ${tag}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}) 下载。"
+            echo "- 官方版请前往 [Ovynia ${tag}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}) 下载。"
             echo "- **校验文件**：\`SHA256SUMS-community.txt\`；网络请求与隐私清单见仓库 \`PRIVACY.md\`。"
           } > "$cpub_dir/release-notes-community.txt"
       - name: Create or update community GitHub Release
@@ -1442,12 +1442,12 @@ jobs:
           )
           if gh release view "$COMMUNITY_RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$COMMUNITY_RELEASE_TAG" "${cfiles[@]}" --clobber
-            gh release edit "$COMMUNITY_RELEASE_TAG" --title "叠号社区版 $RELEASE_TAG" --notes-file "$cpub_dir/release-notes-community.txt" --latest=false
+            gh release edit "$COMMUNITY_RELEASE_TAG" --title "Ovynia社区版 $RELEASE_TAG" --notes-file "$cpub_dir/release-notes-community.txt" --latest=false
           else
             gh release create "$COMMUNITY_RELEASE_TAG" "${cfiles[@]}" \
               --target "$GITHUB_SHA" \
               --latest=false \
-              --title "叠号社区版 $RELEASE_TAG" \
+              --title "Ovynia社区版 $RELEASE_TAG" \
               --notes-file "$cpub_dir/release-notes-community.txt"
           fi
           gh release upload "$RELEASE_TAG" "$cpub_dir/latest-community.json" --clobber
@@ -1605,10 +1605,10 @@ jobs:
           {
             printf '%s\n' "$notes"
             echo ""
-            echo "## 叠号社区版（纯开源构建）"
+            echo "## Ovynia社区版（纯开源构建）"
             echo "- **源码提交**：\`${src_sha}\`"
             echo "- 仅由公开仓库源码构建，**不注入**任何私有扩展，**不配置**官方服务地址（无官方遥测、无官方热更、无公告/赞助商接口）。"
-            echo "- 官方版请前往 [叠号 ${tag}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}) 下载。"
+            echo "- 官方版请前往 [Ovynia ${tag}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}) 下载。"
             echo "- **校验文件**：\`SHA256SUMS-community.txt\`；网络请求与隐私清单见仓库 \`PRIVACY.md\`。"
           } > "$cpub_dir/release-notes-community.txt"
       - name: Create or update community GitHub Release
@@ -1628,12 +1628,12 @@ jobs:
           )
           if gh release view "$COMMUNITY_RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$COMMUNITY_RELEASE_TAG" "${cfiles[@]}" --clobber
-            gh release edit "$COMMUNITY_RELEASE_TAG" --title "叠号社区版 $RELEASE_TAG" --notes-file "$cpub_dir/release-notes-community.txt" --latest=false
+            gh release edit "$COMMUNITY_RELEASE_TAG" --title "Ovynia社区版 $RELEASE_TAG" --notes-file "$cpub_dir/release-notes-community.txt" --latest=false
           else
             gh release create "$COMMUNITY_RELEASE_TAG" "${cfiles[@]}" \
               --target "$GITHUB_SHA" \
               --latest=false \
-              --title "叠号社区版 $RELEASE_TAG" \
+              --title "Ovynia社区版 $RELEASE_TAG" \
               --notes-file "$cpub_dir/release-notes-community.txt"
           fi
           gh release upload "$RELEASE_TAG" "$cpub_dir/latest-community.json" --clobber
