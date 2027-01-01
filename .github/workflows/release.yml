@@ -272,7 +272,7 @@ jobs:
 
   desktop-community:
     name: ${{ matrix.name }} (Community)
-    needs: [desktop, ios]
+    needs: [desktop]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
     strategy:
@@ -454,6 +454,7 @@ jobs:
           if-no-files-found: error
 
   android:
+    if: false
     name: Android
     if: github.event_name != 'workflow_dispatch' || inputs.republish_community_run_id == ''
     runs-on: ubuntu-24.04
@@ -976,6 +977,7 @@ jobs:
           if-no-files-found: error
 
   ios:
+    if: false
     name: iOS (Unsigned IPA)
     if: github.event_name != 'workflow_dispatch' || inputs.republish_community_run_id == ''
     runs-on: macos-15-intel
@@ -1076,7 +1078,7 @@ jobs:
 
   publish-pro:
     name: Publish Official Release
-    needs: [desktop, android, ios]
+    needs: [desktop]
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')
     runs-on: ubuntu-24.04
     permissions:
@@ -1280,7 +1282,7 @@ jobs:
 
   publish-community:
     name: Publish Community Release
-    needs: [desktop-community, android-community, publish-pro]
+    needs: [desktop-community, publish-pro]
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')
     runs-on: ubuntu-24.04
     permissions:
