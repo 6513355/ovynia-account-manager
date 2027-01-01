@@ -407,11 +407,16 @@ function bindOnce() {
     const ctx = lastCtx;
     if (!ctx) return;
     const el = (ev.target as HTMLElement).closest<HTMLElement>(
-      "[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-cfg],[data-ov-cfg-save],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
+      "[data-ov-board-reload],[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-cfg],[data-ov-cfg-save],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
     );
     if (!el) return;
     const p = activeProject();
     const rerender = () => ctx.rerender();
+    if (el.hasAttribute("data-ov-board-reload")) {
+      const f = document.getElementById("ov-board-frame") as HTMLIFrameElement | null;
+      if (f) f.src = "https://board.ovynia.com/";
+      return;
+    }
     if (el.dataset.ovTpl) {
       const proj = templateProject(el.dataset.ovTpl);
       projects.unshift(proj); activeProjectId = proj.id; selectedNodeId = "";
@@ -536,19 +541,37 @@ function bindOnce() {
   });
 }
 
+/* ---------------- 内嵌智能画布（board.ovynia.com） ----------------
+   创作工作台入口直接内嵌网站智能画布，不跳浏览器。
+   未登录时画布会跳 Ovynia 登录页，在 App 内登录一次后 cookie 保存在
+   App 的 WebView 数据里，后续打开免登录。原节点画布 renderCreative 保留不删。 */
+const BOARD_URL = "https://board.ovynia.com/";
+void renderCreative; // 原节点画布保留，入口已切内嵌智能画布
+function renderBoardEmbed(): string {
+  return `<div class="ov-board">
+    <div class="ov-board-bar">
+      <b>智能画布</b><span>Ovynia 网站板块 · App 内直接使用，首次需登录 Ovynia 账号一次</span>
+      <span class="ov-toolbar-sp"></span>
+      <button class="ov-btn" data-ov-board-reload>刷新画布</button>
+    </div>
+    <iframe id="ov-board-frame" class="ov-board-frame" src="${BOARD_URL}"
+      allow="clipboard-read; clipboard-write; fullscreen"
+      referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </div>`;
+}
+
 const creativeTab: DesktopExtensionTab = {
   id: "ovynia-creative",
   label: () => "创作工作台",
   searchPlaceholder: () => "搜索画布项目",
-  plusTitle: () => "新建短片画布",
+  plusTitle: () => "刷新智能画布",
   hidesNativeWebview: true,
   fullWidthStage: true,
   renderList: () => "",
-  renderStage: (ctx) => { lastCtx = ctx; return renderCreative(ctx); },
-  onPlusClick: (ctx) => {
-    const proj = templateProject("short");
-    projects.unshift(proj); activeProjectId = proj.id;
-    persistProjects(); ctx.rerender();
+  renderStage: (ctx) => { lastCtx = ctx; return renderBoardEmbed(); },
+  onPlusClick: () => {
+    const f = document.getElementById("ov-board-frame") as HTMLIFrameElement | null;
+    if (f) f.src = BOARD_URL;
   },
 };
 const fingerprintTab: DesktopExtensionTab = {
@@ -575,10 +598,12 @@ const extension: DesktopExtension = {
   id: "ovynia-creative-fingerprint",
   desktopTabs: [creativeTab, fingerprintTab],
   bindEvents: (ctx) => { lastCtx = ctx; bindOnce(); },
+  // 内嵌画布在场时跳过全量重渲染，避免 iframe 被反复重载丢状态
+  patchOnSnapshot: (_prev, ctx) =>
+    ctx.activeTab === "ovynia-creative" && Boolean(document.getElementById("ov-board-frame")),
   commandPaletteItems: (_ctx, query) => {
     const items = [
-      { label: "打开创作工作台", tag: "Ovynia", action: "ovynia-open-creative" },
-      { label: "新建短片画布", tag: "Ovynia", action: "ovynia-new-canvas" },
+      { label: "打开创作工作台（智能画布）", tag: "Ovynia", action: "ovynia-open-creative" },
     ];
     return query ? items.filter((i) => i.label.includes(query)) : items;
   },
