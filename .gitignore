@@ -30,5 +30,4 @@ sync-server/data
 src-tauri/src/extensions_local/
 src-tauri/capabilities/extensions-local.json
 src-tauri/tauri.desktop.pro.conf.json
-src/extensions/local/
 src-tauri/plugins/account-session/android/src/main/java/com/ldjx/accountmanager/DapCredentials.kt
