@@ -105,14 +105,20 @@ const localModules = import.meta.glob<LocalExtensionModule>("./local/index.ts", 
 });
 
 const loadedExtensions: DesktopExtension[] = [];
+const seenExtensionIds = new Set<string>();
+const pushExtension = (ext: DesktopExtension) => {
+  if (seenExtensionIds.has(ext.id)) return;
+  seenExtensionIds.add(ext.id);
+  loadedExtensions.push(ext);
+};
 for (const mod of Object.values(localModules)) {
   if (Array.isArray(mod.extensions)) {
-    loadedExtensions.push(...mod.extensions);
+    mod.extensions.forEach(pushExtension);
   }
   if (Array.isArray(mod.default)) {
-    loadedExtensions.push(...mod.default);
+    mod.default.forEach(pushExtension);
   } else if (mod.default) {
-    loadedExtensions.push(mod.default);
+    pushExtension(mod.default);
   }
 }
 
