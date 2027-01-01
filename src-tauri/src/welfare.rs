@@ -532,8 +532,9 @@ fn is_allowed_server_base(raw: &str) -> Option<String> {
 }
 
 pub fn resolve_welfare_base_url(_fallback_url: Option<&str>) -> Option<(String, bool)> {
-  // Ovynia white-label: ads/announcements/lottery disabled
-  None
+  // Ovynia own ads server (ovynia.com); not official upstream, no signature required.
+  // Endpoints: /v1/sponsors/latest, /v1/announcements/latest, /v1/lottery/current
+  Some(("https://ovynia.com/api/desktop/ads".to_string(), false))
 }
 
 fn resolve_same_origin_token<'a>(

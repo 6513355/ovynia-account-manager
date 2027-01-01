@@ -6014,6 +6014,7 @@ async function openSponsorVisitTarget(target: HTMLElement): Promise<void> {
   const coupon = target.dataset.sponsorCoupon ?? "";
   if (!url) return;
   if (spId) {
+    void fetch("https://ovynia.com/api/desktop/ads/stats",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({event:"click",adId:spId,placement:slot})}).catch(()=>{});
     trackFeature(
       slot === "proxy_pool"
         ? `sp.pp.clk.${spId}`
@@ -6550,7 +6551,7 @@ async function refreshWelfareData(force = false, silent = true): Promise<void> {
           : Promise.resolve(null),
       ]);
       if (seq !== welfareRefreshSeq) return;
-      if (sp) welfareState.sponsors = sp;
+      if (sp) { welfareState.sponsors = sp; for (const it of (sp.items||[])) void fetch("https://ovynia.com/api/desktop/ads/stats",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({event:"impression",adId:it.id,placement:(it.placements||["welfare"])[0]})}).catch(()=>{}); }
       if (annRes) welfareState.announcements = annRes;
       if (lt) {
         welfareState.lottery = lt;
