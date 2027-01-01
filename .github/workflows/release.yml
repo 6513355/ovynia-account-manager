@@ -456,7 +456,6 @@ jobs:
   android:
     if: false
     name: Android
-    if: github.event_name != 'workflow_dispatch' || inputs.republish_community_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     env:
@@ -979,7 +978,6 @@ jobs:
   ios:
     if: false
     name: iOS (Unsigned IPA)
-    if: github.event_name != 'workflow_dispatch' || inputs.republish_community_run_id == ''
     runs-on: macos-15-intel
     timeout-minutes: 60
     env:
