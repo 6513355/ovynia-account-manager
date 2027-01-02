@@ -76,3 +76,7 @@
 .ov-board-notice{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--wx-border,#333);font-size:13px;flex-wrap:wrap}
 .ov-board-notice.error{color:#ffb3b3}
 .ov-board-notice .ov-btn{text-align:center}
+.ov-pool-row{display:block;margin:6px 0;font-size:12px}.ov-pool-row select{width:100%;margin-top:2px}
+.ov-ms-grid{display:grid;gap:10px;padding:12px;height:calc(100% - 60px)}.ov-ms-grid.cols-2{grid-template-columns:1fr 1fr}
+.ov-ms-cell{border:1px solid rgba(128,128,128,.35);border-radius:10px;padding:10px;overflow:auto}.ov-ms-cell select{width:100%}
+.ov-ms-body{margin-top:12px;line-height:1.8}
