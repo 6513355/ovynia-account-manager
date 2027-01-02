@@ -609,13 +609,21 @@ async function showBoardNative(url: string) {
   startBoardSync();
 }
 function hideBoardNative() { void invoke("ovynia_board_hide").catch(() => {}); }
+let boardLastRect = "";
+let boardSyncTick = 0;
 function startBoardSync() {
   if (boardSyncTimer !== null) return;
   boardSyncTimer = window.setInterval(() => {
     const el = boardFrame();
     const modalOpen = !!document.querySelector(".ov-auth-modal, [data-ov-auth-modal]");
-    if (!el || modalOpen || document.visibilityState === "hidden") { hideBoardNative(); return; }
-    const rect = boardRect(); if (!rect || rect.width < 50) { hideBoardNative(); return; }
+    if (!el || modalOpen || document.visibilityState === "hidden") { boardLastRect = ""; hideBoardNative(); return; }
+    const rect = boardRect(); if (!rect || rect.width < 50 || rect.height < 50) { boardLastRect = ""; hideBoardNative(); return; }
+    // 位置没变不反复 set_position/set_size（WKWebView 会闪黑重绘）；
+    // 每约 3 秒心跳一次 bounds，bounds 侧会 show，兜底恢复被误隐藏的画布。
+    const key = [rect.x, rect.y, rect.width, rect.height].map((n) => Math.round(n)).join(",");
+    boardSyncTick += 1;
+    if (key === boardLastRect && boardSyncTick % 10 !== 0) return;
+    boardLastRect = key;
     void invoke("ovynia_board_bounds", rect).catch(() => {});
   }, 300);
 }

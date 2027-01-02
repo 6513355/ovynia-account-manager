@@ -1467,6 +1467,9 @@ async fn ovynia_board_bounds(app: AppHandle, x: f64, y: f64, width: f64, height:
   if let Some(wv) = app.get_webview("ovynia-board") {
     wv.set_position(tauri::LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
     wv.set_size(tauri::LogicalSize::new(width.max(50.0), height.max(50.0))).map_err(|e| e.to_string())?;
+    // bounds 只在画布应可见时调用；此前 hide 后 bounds 不 show，
+    // 子 WebView 一直藏着、露出黑色占位（切板块/弹窗/快照竞态后变黑）。
+    wv.show().map_err(|e| e.to_string())?;
   }
   Ok(())
 }

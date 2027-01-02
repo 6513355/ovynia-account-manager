@@ -55,7 +55,7 @@
 .ov-board-bar{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--wx-border,#333);font-size:12px;flex-wrap:wrap}
 .ov-board-bar>span{opacity:.7}
 .ov-board-bar .ov-btn{text-align:center}
-.ov-board-frame{flex:1;width:100%;border:0;background:#0b0e1a;min-height:0}
+.ov-board-frame{flex:1;width:100%;border:0;background:#f5f6fa;min-height:0}
 .ov-auth-area{display:flex;gap:8px;align-items:center;opacity:1}
 .ov-auth-who{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
 .ov-auth-credits{padding:3px 10px;border-radius:99px;background:rgba(80,200,160,.18);font-size:12px;white-space:nowrap}
