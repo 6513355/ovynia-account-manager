@@ -12,9 +12,9 @@ import type {
 import "./creative.css";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  initOvyniaAuth, isOvynia401, openOvyniaAccountModal, ovyniaApi, ovyniaBase,
+  initOvyniaAuth, isOvynia401, openOvyniaAccountModal, ovyniaApi,
   ovyniaCredits, ovyniaLoggedIn, ovyniaLogout, ovyniaRefreshMe, ovyniaToken,
-  ovyniaUser, setOvyniaBaseToken, OVN_AUTH_EVENT,
+  ovyniaUser, OVN_AUTH_EVENT,
 } from "../../ovynia_auth";
 
 /* ---------------- 通用 ---------------- */
@@ -35,45 +35,14 @@ function save(key: string, value: unknown) {
   } catch {}
 }
 
-/* ---------------- Ovynia API 配置 ---------------- */
-let cfg = { baseUrl: ovyniaBase(), token: ovyniaToken() };
 
 let boardLoading = false;
 let boardLoadPending = false;
 let boardLoaded = false;
-let boardLoadedEl: HTMLElement | null = null;
+let boardLoadedEl: HTMLElement | null = null; void boardLoadedEl;
 let boardSyncTimer: number | null = null;
 let boardDirect = false;
 let boardError = "";
-
-async function ovyniaGenerate(
-  type: "text" | "image" | "video",
-  prompt: string,
-  extra: Record<string, unknown>
-): Promise<{ text?: string; url?: string }> {
-  if (!ovyniaLoggedIn()) {
-    throw new Error("未登录 Ovynia 账号：请点顶栏「登录」，生成将扣网站积分。");
-  }
-  const base = ovyniaBase();
-  let resp: Response;
-  try {
-    resp = await fetch(`${base}/api/desktop/generate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ovyniaToken()}` },
-      body: JSON.stringify({ type, prompt, ...extra }),
-    });
-  } catch (e) {
-    throw new Error(`无法连接 Ovynia 接口（${base}）：${e instanceof Error ? e.message : String(e)}`);
-  }
-  const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!resp.ok) {
-    throw new Error(`Ovynia 接口 ${resp.status}：${String(data.error ?? data.message ?? "生成失败，未扣分请查网站流水")}`);
-  }
-  const url = String(data.url ?? data.imageUrl ?? data.videoUrl ?? "");
-  const text = String(data.text ?? data.output ?? "");
-  if (!url && !text) throw new Error("Ovynia 接口未返回结果（无 text/url），请查网站任务记录。");
-  return { text: text || undefined, url: url || undefined };
-}
 
 /* ---------------- 创作画布 ---------------- */
 type NodeType = "text" | "write" | "image" | "select" | "video" | "export";
@@ -118,7 +87,6 @@ let activeProjectId = projects[0]?.id ?? "";
 let selectedNodeId = "";
 let connectFrom = "";
 let zoom = 0.85;
-let showCfg = false;
 
 function mkNode(type: NodeType, title: string, prompt: string, x: number, y: number): CNode {
   return {
@@ -181,7 +149,7 @@ function upstream(p: CProject, node: CNode): CNode[] {
 /* ---------------- 能力池 ---------------- */
 type PoolKind="write"|"image"|"video"|"review";
 const POOL_LABEL:Record<PoolKind,string>={write:"文案",image:"生图",video:"视频",review:"视觉审阅"};
-let poolChannel:"ovynia"|"account"=load("ovynia_pool_channel","ovynia");
+let boardChannel:"credits"|"account"=load("ovynia_board_channel","credits");
 let poolPick:Partial<Record<PoolKind,string>>=load("ovynia_pool_pick",{});
 let poolCursor:Partial<Record<PoolKind,number>>={};
 function onlineAccounts(ctx:DesktopExtensionContext){return ctx.snapshot.accounts.filter(a=>a.authState==="authenticated");}
@@ -192,7 +160,7 @@ function pickPoolAccount(ctx:DesktopExtensionContext,kind:PoolKind){
 }
 async function accountGenerate(ctx:DesktopExtensionContext,kind:PoolKind,prompt:string):Promise<string>{
   const acc=pickPoolAccount(ctx,kind);
-  if(!acc) throw new Error("能力池无在线账号：请先在通讯录登录智能体账号，或切回 Ovynia API 通道。");
+  if(!acc) throw new Error("能力池无在线账号：请先在通讯录登录智能体账号。");
   const snap:any=await invoke("send_direct_message",{providerId:acc.providerId,uuid:acc.uuid,content:prompt});
   const chats=snap?.cueDirectChats??[];
   const chat=chats.find((c:any)=>(c.providerId??"cue")===acc.providerId&&c.accountUuid===acc.uuid);
@@ -205,7 +173,6 @@ async function accountGenerate(ctx:DesktopExtensionContext,kind:PoolKind,prompt:
 async function runNode(ctx: DesktopExtensionContext, p: CProject, node: CNode): Promise<void> {
   const ups = upstream(p, node);
   const upText = ups.map((u) => u.output).filter(Boolean).join("\n");
-  const upImages = ups.flatMap((u) => (u.chosen ? [u.chosen] : u.candidates));
   node.status = "running"; node.error = "";
   ctx.rerender();
   try {
@@ -229,19 +196,11 @@ async function runNode(ctx: DesktopExtensionContext, p: CProject, node: CNode): 
       a.click();
       URL.revokeObjectURL(a.href);
     } else if (node.type === "write") {
-      if(poolChannel==="account"){ node.output=await accountGenerate(ctx,"write",`${node.prompt}\n\n上游内容：\n${upText}`); }
-      else { const r = await ovyniaGenerate("text", `${node.prompt}\n\n上游内容：\n${upText}`, {}); node.output = r.text ?? r.url ?? ""; }
+      node.output = await accountGenerate(ctx, "write", `${node.prompt}\n\n上游内容：\n${upText}`);
     } else if (node.type === "image") {
-      if(poolChannel==="account"){ node.output=await accountGenerate(ctx,"image",`请生成图片（画幅${node.ratio}）：${node.prompt}\n${upText}`); node.status="done"; p.updatedAt=Date.now(); persistProjects(); ctx.rerender(); return; }
-      const r = await ovyniaGenerate("image", `${node.prompt}\n${upText}`, { ratio: node.ratio, count: 4 });
-      if (r.url) node.candidates = [r.url, ...node.candidates.filter((c) => c !== r.url)];
-      node.output = r.url ?? r.text ?? "";
+      node.output = await accountGenerate(ctx, "image", `请生成图片（画幅${node.ratio}）：${node.prompt}\n${upText}`);
     } else {
-      if(poolChannel==="account"){ node.output=await accountGenerate(ctx,"video",`请生成视频（画幅${node.ratio}，${node.duration}秒）：${node.prompt}\n${upText}`); node.status="done"; p.updatedAt=Date.now(); persistProjects(); ctx.rerender(); return; }
-      const r = await ovyniaGenerate("video", `${node.prompt}\n${upText}`, {
-        ratio: node.ratio, duration: node.duration, referenceImages: upImages.slice(0, 12),
-      });
-      node.output = r.url ?? r.text ?? "";
+      node.output = await accountGenerate(ctx, "video", `请生成视频（画幅${node.ratio}，${node.duration}秒）：${node.prompt}\n${upText}`);
     }
     node.status = "done";
   } catch (e) {
@@ -313,12 +272,7 @@ function renderCreative(ctx: DesktopExtensionContext): string {
   return `<div class="ov-creative">
     <aside class="ov-side">
       <h3>创作工作台</h3>
-      <div class="ov-side-sub">节点画布 · 双通道生成</div>
-      <h4>生成通道</h4>
-      <div class="ov-node-lib">
-        <button data-ov-channel="ovynia" class="${poolChannel==="ovynia"?"active":""}">Ovynia API（扣积分）</button>
-        <button data-ov-channel="account" class="${poolChannel==="account"?"active":""}">客户账号（能力池）</button>
-      </div>
+      <div class="ov-side-sub">节点画布 · 能力池调度（客户账号额度）</div>
       <h4>能力池</h4>
       ${(Object.keys(POOL_LABEL) as PoolKind[]).map(k=>`<label class="ov-pool-row">${POOL_LABEL[k]}<select data-ov-pool="${k}"><option value="">自动选在线账号</option>${onlineAccounts(ctx).map(a=>`<option value="${a.uuid}" ${poolPick[k]===a.uuid?"selected":""}>${esc(a.alias)}（${esc(String(a.providerId))}）</option>`).join("")}</select></label>`).join("")}
       <div class="ov-empty">在线账号 ${onlineAccounts(ctx).length} 个；未指定时按顺序轮询。</div>
@@ -336,15 +290,8 @@ function renderCreative(ctx: DesktopExtensionContext): string {
         <b>${p ? esc(p.name) : "未选择项目"}</b>
         <span class="ov-toolbar-sp"></span>
         <button class="ov-btn" data-ov-zoom="-">－</button><span>${Math.round(zoom * 100)}%</span><button class="ov-btn" data-ov-zoom="+">＋</button>
-        <button class="ov-btn" data-ov-cfg>Ovynia 接口${cfg.token ? " ✓" : "（未配置）"}</button>
         <button class="ov-btn primary" data-ov-runall ${p ? "" : "disabled"}>运行整条工作流</button>
       </div>
-      ${showCfg ? `<div class="ov-cfg">
-        <label>API 地址<input id="ov-cfg-base" value="${esc(cfg.baseUrl)}" placeholder="https://ovynia.com"/></label>
-        <label>用户 Token<input id="ov-cfg-token" type="password" value="${esc(cfg.token)}" placeholder="Ovynia 网站账号 token"/></label>
-        <button class="ov-btn primary" data-ov-cfg-save>保存</button>
-        <span>生成扣网站积分；接口未开通/余额不足会明示报错，不会假成功。</span>
-      </div>` : ""}
       <div class="ov-canvas" id="ov-canvas">
         <div class="ov-world" style="transform:scale(${zoom})">
           <svg class="ov-edges" width="2400" height="1400">${edgesSvg}</svg>
@@ -451,13 +398,30 @@ function bindOnce() {
     const ctx = lastCtx;
     if (!ctx) return;
     const el = (ev.target as HTMLElement).closest<HTMLElement>(
-      "[data-ov-channel],[data-ov-ms-count],[data-ov-board-reload],[data-ov-board-direct],[data-ov-auth-open],[data-ov-auth-refresh],[data-ov-auth-logout],[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-cfg],[data-ov-cfg-save],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
+      "[data-ov-channel],[data-ov-pool-send],[data-ov-plugin-page],[data-ov-plugin-toggle],[data-ov-plugin-uninstall],[data-ov-plugin-install],[data-ov-plugin-import],[data-ov-ms-count],[data-ov-board-reload],[data-ov-board-direct],[data-ov-auth-open],[data-ov-auth-refresh],[data-ov-auth-logout],[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
     );
     if (!el) return;
     const p = activeProject();
     const rerender = () => ctx.rerender();
     if (el.dataset.ovMsCount) { msCount=Number(el.dataset.ovMsCount)===4?4:2; save("ovynia_ms_count",msCount); rerender(); return; }
-    if (el.dataset.ovChannel) { poolChannel=el.dataset.ovChannel as "ovynia"|"account"; save("ovynia_pool_channel",poolChannel); rerender(); return; }
+    if (el.dataset.ovChannel) { boardChannel=el.dataset.ovChannel as "credits"|"account"; save("ovynia_board_channel",boardChannel); syncBoardChannelDom(); return; }
+    if (el.hasAttribute("data-ov-pool-send")) { void sendBoardPoolPrompt(ctx); return; }
+    if (el.dataset.ovPluginPage) { pluginPage = el.dataset.ovPluginPage as typeof pluginPage; pluginMsg = ""; rerender(); return; }
+    if (el.dataset.ovPluginToggle) { const pl = ovPlugins.find((x) => x.id === el.dataset.ovPluginToggle); if (pl) { pl.enabled = !pl.enabled; save(PLUGIN_KEY, ovPlugins); pluginMsg = `插件「${pl.name}」已${pl.enabled ? "启用" : "停用"}`; } rerender(); return; }
+    if (el.dataset.ovPluginUninstall) { ovPlugins = ovPlugins.filter((x) => x.id !== el.dataset.ovPluginUninstall); save(PLUGIN_KEY, ovPlugins); pluginMsg = "插件已卸载"; rerender(); return; }
+    if (el.dataset.ovPluginInstall) { const pl = PLUGIN_MARKET.find((x) => x.id === el.dataset.ovPluginInstall); if (pl && !ovPlugins.some((x) => x.id === pl.id)) { ovPlugins.push({ ...pl, enabled: true }); save(PLUGIN_KEY, ovPlugins); pluginMsg = `插件「${pl.name}」已安装`; } rerender(); return; }
+    if (el.hasAttribute("data-ov-plugin-import")) {
+      try {
+        const raw = (document.getElementById("ov-plugin-manifest") as HTMLTextAreaElement)?.value || "";
+        const m = JSON.parse(raw) as Record<string, unknown>;
+        const id = String(m.id ?? ""), name = String(m.name ?? ""), version = String(m.version ?? "");
+        if (!id || !name || !version) throw new Error("manifest 缺少 id / name / version 字段");
+        if (ovPlugins.some((x) => x.id === id)) throw new Error("该插件已安装");
+        ovPlugins.push({ id, name, version, desc: String(m.desc ?? ""), mode: String(m.mode ?? "网页插件"), enabled: true });
+        save(PLUGIN_KEY, ovPlugins); pluginPage = "installed"; pluginMsg = `插件「${name}」导入成功`;
+      } catch (e) { pluginMsg = `导入失败：${e instanceof Error ? e.message : String(e)}`; }
+      rerender(); return;
+    }
     if (el.hasAttribute("data-ov-board-reload")) { refreshBoard(ctx); return; }
     if (el.hasAttribute("data-ov-board-direct")) { openBoardDirect(); return; }
     if (el.hasAttribute("data-ov-auth-open")) { openOvyniaAccountModal(); return; }
@@ -475,16 +439,6 @@ function bindOnce() {
       persistProjects(); rerender(); return;
     }
     if (el.dataset.ovProj) { activeProjectId = el.dataset.ovProj; selectedNodeId = ""; rerender(); return; }
-    if (el.dataset.ovCfg !== undefined && el.hasAttribute("data-ov-cfg")) { showCfg = !showCfg; rerender(); return; }
-    if (el.hasAttribute("data-ov-cfg-save")) {
-      cfg = {
-        baseUrl: (document.getElementById("ov-cfg-base") as HTMLInputElement)?.value.trim() || "https://ovynia.com",
-        token: (document.getElementById("ov-cfg-token") as HTMLInputElement)?.value.trim() || "",
-      };
-      setOvyniaBaseToken(cfg.baseUrl, cfg.token); showCfg = false;
-      ctx.showToast(cfg.token ? "Ovynia 接口已保存" : "未填 token，生成会报错提示");
-      rerender(); return;
-    }
     if (el.dataset.ovZoom) { zoom = Math.min(1.6, Math.max(0.35, zoom + (el.dataset.ovZoom === "+" ? 0.1 : -0.1))); rerender(); return; }
     if (el.dataset.ovAdd && p) {
       const n = mkNode(el.dataset.ovAdd as NodeType, NODE_META[el.dataset.ovAdd as NodeType].label, "", 120 + Math.random() * 300, 120 + Math.random() * 200);
@@ -631,7 +585,6 @@ function renderBoardNotice(): string {
 }
 // 局部更新账号区/提示条，不触碰 iframe。
 function syncAuthDom() {
-  cfg = { baseUrl: ovyniaBase(), token: ovyniaToken() };
   const area = document.getElementById("ov-auth-area");
   if (area) area.innerHTML = renderAuthArea();
   const notice = document.getElementById("ov-board-notice-wrap");
@@ -657,6 +610,7 @@ function startBoardSync() {
   if (boardSyncTimer !== null) return;
   boardSyncTimer = window.setInterval(() => {
     const el = boardFrame();
+    if (el && !boardLoaded && !boardLoading && !boardError && ovyniaLoggedIn()) ensureBoardLoaded();
     const modalOpen = !!document.querySelector(".ov-auth-modal, [data-ov-auth-modal]");
     if (!el || modalOpen || document.visibilityState === "hidden") { boardLastRect = ""; hideBoardNative(); return; }
     const rect = boardRect(); if (!rect || rect.width < 50 || rect.height < 50) { boardLastRect = ""; hideBoardNative(); return; }
@@ -677,7 +631,11 @@ async function loadBoardViaCode(force: boolean): Promise<void> {
   if (!force && boardError) return; // 失败后等手动刷新重试，避免快照反复取码
   const frame = boardFrame();
   if (!frame) { boardLoaded = false; return; } // 画布不在场，下次渲染再取码
-  if (!force && boardLoaded && boardLoadedEl === frame) return; // 已加载，不重复取码
+  if (!force && boardLoaded) { // 已加载：只恢复显示，不重取码不重导航（切板块来回不白屏）
+    boardLoadedEl = frame; startBoardSync();
+    const r = boardRect(); if (r) void invoke("ovynia_board_bounds", r).catch(() => {});
+    return;
+  }
   boardLoading = true;
   boardError = "";
   syncAuthDom();
@@ -740,16 +698,46 @@ function refreshBoard(ctx: DesktopExtensionContext) {
   }
 }
 
-function renderBoardEmbed(): string {
-  // 已登录时先占位，渲染后由 ensureBoardLoaded 取一次性 URL 填入；
-  // 直接打开兜底模式才直达 BOARD_URL。
-  queueMicrotask(ensureBoardLoaded);
+function syncBoardChannelDom() {
+  document.querySelectorAll<HTMLElement>("[data-ov-channel]").forEach((b) =>
+    b.classList.toggle("active", b.dataset.ovChannel === boardChannel));
+  const panel = document.getElementById("ov-board-pool");
+  if (panel) panel.style.display = boardChannel === "account" ? "" : "none";
+  boardLastRect = ""; // 面板显隐改变画布区域，强制同步 bounds
+}
+async function sendBoardPoolPrompt(ctx: DesktopExtensionContext) {
+  const kind = ((document.getElementById("ov-pool-kind") as HTMLSelectElement)?.value || "write") as PoolKind;
+  const prompt = (document.getElementById("ov-pool-prompt") as HTMLTextAreaElement)?.value.trim() || "";
+  const out = document.getElementById("ov-pool-result");
+  if (!prompt) { ctx.showToast("请先填写要发送给能力池账号的内容"); return; }
+  if (out) out.textContent = "已发送到能力池账号，等待回复…";
+  try {
+    const text = await accountGenerate(ctx, kind, prompt);
+    if (out) out.textContent = text;
+  } catch (e) {
+    if (out) out.textContent = e instanceof Error ? e.message : String(e);
+  }
+}
+function renderBoardEmbed(ctx: DesktopExtensionContext): string {
+  queueMicrotask(() => { startBoardSync(); ensureBoardLoaded(); });
   return `<div class="ov-board">
     <div class="ov-board-bar">
       <b>智能画布</b><span>Ovynia 网站板块 · 顶栏登录后自动免登录打开</span>
+      <span class="ov-node-lib">
+        <button data-ov-channel="credits" class="${boardChannel==="credits"?"active":""}">网站积分</button>
+        <button data-ov-channel="account" class="${boardChannel==="account"?"active":""}">能力池（客户账号）</button>
+      </span>
       <span class="ov-toolbar-sp"></span>
       <span class="ov-auth-area" id="ov-auth-area">${renderAuthArea()}</span>
       <button class="ov-btn" data-ov-board-reload>刷新画布</button>
+    </div>
+    <div id="ov-board-pool" style="display:${boardChannel==="account"?"":"none"}">
+      <div class="ov-board-notice"><span>能力池通道：生成走客户绑定的智能体账号额度，不扣网站积分。选账号后把提示词发过去，结果回填下方，可复制到画布节点；画布内直接生成仍扣网站积分。</span></div>
+      ${(Object.keys(POOL_LABEL) as PoolKind[]).map(k=>`<label class="ov-pool-row">${POOL_LABEL[k]}<select data-ov-pool="${k}"><option value="">自动选在线账号</option>${onlineAccounts(ctx).map(a=>`<option value="${a.uuid}" ${poolPick[k]===a.uuid?"selected":""}>${esc(a.alias)}（${esc(String(a.providerId))}）</option>`).join("")}</select></label>`).join("")}
+      <label class="ov-pool-row">类型<select id="ov-pool-kind"><option value="write">文案</option><option value="image">生图</option><option value="video">视频</option><option value="review">视觉审阅</option></select></label>
+      <textarea id="ov-pool-prompt" rows="3" placeholder="填写提示词，发送到能力池账号生成"></textarea>
+      <button class="ov-btn primary" data-ov-pool-send>发送到能力池账号</button>
+      <div id="ov-pool-result" class="ov-ins-out"></div>
     </div>
     <div id="ov-board-notice-wrap">${renderBoardNotice()}</div>
     <div id="ov-board-frame" class="ov-board-frame"></div>
@@ -791,7 +779,7 @@ const boardTab: DesktopExtensionTab = {
   hidesNativeWebview: true,
   fullWidthStage: true,
   renderList: () => "",
-  renderStage: (ctx) => { lastCtx = ctx; return renderBoardEmbed(); },
+  renderStage: (ctx) => { lastCtx = ctx; return renderBoardEmbed(ctx); },
   onSelect: (ctx) => { lastCtx = ctx; queueMicrotask(ensureBoardLoaded); },
   onPlusClick: (ctx) => { lastCtx = ctx; refreshBoard(ctx); },
 };
@@ -807,6 +795,66 @@ const multiscreenTab: DesktopExtensionTab = {
   onSelect: (ctx) => { lastCtx = ctx; hideBoardNative(); },
   onPlusClick: (ctx) => { lastCtx = ctx; msCount=msCount===2?4:2; save("ovynia_ms_count",msCount); ctx.rerender(); },
 };
+
+/* ---------------- 插件（自研最小版） ----------------
+   官方插件运行时为 Pro 私有注入，社区版无 bridge、入口不显示。
+   这里自研插件板块：已安装/市场/导入三页，导入校验 manifest 并登记，
+   启停/卸载本地管理；协议沙箱执行为后续，界面明示不假装已运行。 */
+interface OvPlugin { id: string; name: string; version: string; desc: string; mode: string; enabled: boolean; builtin?: boolean }
+const PLUGIN_KEY = "ovynia_plugins_v1";
+let ovPlugins: OvPlugin[] = load(PLUGIN_KEY, [
+  { id: "community.gemini_pro", name: "Gemini · Google", version: "1.0.0", desc: "【实验性】Gemini 协议直连插件，需配合指纹浏览器隔离登录，建议仅使用谷歌小号测试体验", mode: "原生协议 · 仅指纹浏览器", enabled: true, builtin: true },
+]);
+let pluginPage: "installed" | "market" | "import" = "installed";
+let pluginMsg = "";
+const PLUGIN_MARKET: OvPlugin[] = [
+  { id: "community.gemini_pro", name: "Gemini · Google", version: "1.0.0", desc: "Gemini 协议直连，需指纹浏览器隔离登录", mode: "原生协议", enabled: false, builtin: true },
+];
+function renderPlugins(): string {
+  const pageBtn = (k: typeof pluginPage, label: string) =>
+    `<button class="ov-btn ${pluginPage === k ? "primary" : ""}" data-ov-plugin-page="${k}">${label}</button>`;
+  let body = "";
+  if (pluginPage === "installed") {
+    body = ovPlugins.map((pl) => `<div class="ov-inspector">
+      <b>${esc(pl.name)}</b> <span class="ov-tag">v${esc(pl.version)}</span> <span class="ov-tag">${esc(pl.mode)}</span>
+      <div>${esc(pl.desc)}</div><div class="ov-empty">ID: ${esc(pl.id)} · ${pl.enabled ? "已启用" : "已停用"}</div>
+      <button class="ov-btn" data-ov-plugin-toggle="${esc(pl.id)}">${pl.enabled ? "停用" : "启用"}</button>
+      ${pl.builtin ? "" : `<button class="ov-btn danger" data-ov-plugin-uninstall="${esc(pl.id)}">卸载</button>`}
+    </div>`).join("") || `<div class="ov-empty">暂无已安装插件</div>`;
+  } else if (pluginPage === "market") {
+    body = PLUGIN_MARKET.map((pl) => {
+      const installed = ovPlugins.some((x) => x.id === pl.id);
+      return `<div class="ov-inspector"><b>${esc(pl.name)}</b> <span class="ov-tag">v${esc(pl.version)}</span>
+        <div>${esc(pl.desc)}</div>
+        <button class="ov-btn" ${installed ? "disabled" : `data-ov-plugin-install="${esc(pl.id)}"`}>${installed ? "已安装" : "安装"}</button></div>`;
+    }).join("") + `<div class="ov-empty">更多插件陆续上架；也可到「导入与开发」导入插件包。</div>`;
+  } else {
+    body = `<div class="ov-inspector">
+      <div>导入插件 manifest（JSON，需含 id / name / version 字段），校验通过后登记到已安装列表。</div>
+      <textarea id="ov-plugin-manifest" rows="6" placeholder='{"id":"my.plugin","name":"我的插件","version":"0.1.0","desc":"说明","mode":"网页插件"}'></textarea>
+      <button class="ov-btn primary" data-ov-plugin-import>导入插件</button>
+      <div class="ov-empty">协议沙箱运行时为后续版本；当前导入先登记管理，不执行第三方代码。</div>
+    </div>`;
+  }
+  return `<div class="ov-board"><div class="ov-board-bar"><b>🧩 AI 平台插件</b>
+    <span>网页插件可打开 AI 网站，协议插件可接入单聊和群聊</span><span class="ov-toolbar-sp"></span>
+    ${pageBtn("installed", `已安装 (${ovPlugins.length})`)}${pageBtn("market", "插件市场")}${pageBtn("import", "导入与开发")}</div>
+    ${pluginMsg ? `<div class="ov-board-notice"><span>${esc(pluginMsg)}</span></div>` : ""}
+    ${body}</div>`;
+}
+const pluginsTab: DesktopExtensionTab = {
+  id: "ovynia-plugins",
+  label: () => "🧩 插件",
+  searchPlaceholder: () => "搜索插件",
+  plusTitle: () => "导入插件",
+  hidesNativeWebview: true,
+  fullWidthStage: true,
+  renderList: () => "",
+  renderStage: (ctx) => { lastCtx = ctx; hideBoardNative(); return renderPlugins(); },
+  onSelect: (ctx) => { lastCtx = ctx; hideBoardNative(); },
+  onPlusClick: (ctx) => { lastCtx = ctx; pluginPage = "import"; ctx.rerender(); },
+};
+
 const fingerprintTab: DesktopExtensionTab = {
   id: "ovynia-fingerprint",
   label: () => "指纹容器",
@@ -829,7 +877,7 @@ const fingerprintTab: DesktopExtensionTab = {
 
 const extension: DesktopExtension = {
   id: "ovynia-creative-fingerprint",
-  desktopTabs: [creativeTab, boardTab, multiscreenTab, fingerprintTab],
+  desktopTabs: [creativeTab, boardTab, multiscreenTab, pluginsTab, fingerprintTab],
   init: () => {
     initOvyniaAuth();
     window.addEventListener(OVN_AUTH_EVENT, () => {
