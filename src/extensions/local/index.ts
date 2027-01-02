@@ -657,7 +657,7 @@ async function loadBoardViaCode(force: boolean): Promise<void> {
       lastCtx?.showToast("登录已过期，请点顶栏重新登录 Ovynia 账号");
       syncAuthDom();
     } else {
-      boardError = `免登录打开画布失败：${e instanceof Error ? e.message : String(e)}`;
+      boardError = "画布打开失败，请点重试；仍失败请重启软件后重试。"; console.error(e);
     }
   } finally {
     boardLoading = false;

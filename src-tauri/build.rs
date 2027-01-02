@@ -196,6 +196,9 @@ const APP_COMMANDS: &[&str] = &[
   "test_mcp_server",
   "pick_local_attachment_files",
   "stop_group_relay",
+  "ovynia_board_show",
+  "ovynia_board_bounds",
+  "ovynia_board_hide",
 ];
 
 fn inject_local_build_env() {

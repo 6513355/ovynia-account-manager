@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ovynia-board-hide"
+description = "Enables the ovynia_board_hide command without any pre-configured scope."
+commands.allow = ["ovynia_board_hide"]
+
+[[permission]]
+identifier = "deny-ovynia-board-hide"
+description = "Denies the ovynia_board_hide command without any pre-configured scope."
+commands.deny = ["ovynia_board_hide"]
