@@ -10,6 +10,7 @@ import type {
   DesktopExtensionTab,
 } from "../index";
 import "./creative.css";
+import { invoke } from "@tauri-apps/api/core";
 import {
   initOvyniaAuth, isOvynia401, openOvyniaAccountModal, ovyniaApi, ovyniaBase,
   ovyniaCredits, ovyniaLoggedIn, ovyniaLogout, ovyniaRefreshMe, ovyniaToken,
@@ -40,7 +41,8 @@ let cfg = { baseUrl: ovyniaBase(), token: ovyniaToken() };
 let boardLoading = false;
 let boardLoadPending = false;
 let boardLoaded = false;
-let boardLoadedEl: HTMLIFrameElement | null = null;
+let boardLoadedEl: HTMLElement | null = null;
+let boardSyncTimer: number | null = null;
 let boardDirect = false;
 let boardError = "";
 
@@ -593,8 +595,29 @@ function syncAuthDom() {
   const notice = document.getElementById("ov-board-notice-wrap");
   if (notice) notice.innerHTML = renderBoardNotice();
 }
-function boardFrame(): HTMLIFrameElement | null {
-  return document.getElementById("ov-board-frame") as HTMLIFrameElement | null;
+function boardFrame(): HTMLElement | null {
+  return document.getElementById("ov-board-frame");
+}
+function boardRect() {
+  const el = boardFrame(); if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}
+async function showBoardNative(url: string) {
+  const rect = boardRect(); if (!rect) throw new Error("画布区域未就绪");
+  await invoke("ovynia_board_show", { url, ...rect });
+  startBoardSync();
+}
+function hideBoardNative() { void invoke("ovynia_board_hide").catch(() => {}); }
+function startBoardSync() {
+  if (boardSyncTimer !== null) return;
+  boardSyncTimer = window.setInterval(() => {
+    const el = boardFrame();
+    const modalOpen = !!document.querySelector(".ov-auth-modal, [data-ov-auth-modal]");
+    if (!el || modalOpen || document.visibilityState === "hidden") { hideBoardNative(); return; }
+    const rect = boardRect(); if (!rect || rect.width < 50) { hideBoardNative(); return; }
+    void invoke("ovynia_board_bounds", rect).catch(() => {});
+  }, 300);
 }
 
 async function loadBoardViaCode(force: boolean): Promise<void> {
@@ -618,7 +641,7 @@ async function loadBoardViaCode(force: boolean): Promise<void> {
     boardDirect = false;
     if (cur) {
       boardLoadedEl = cur;
-      cur.src = url;
+      await showBoardNative(url);
     } else {
       boardLoadedEl = null;
       boardLoaded = false;
@@ -629,8 +652,7 @@ async function loadBoardViaCode(force: boolean): Promise<void> {
     boardLoadedEl = null;
     if (isOvynia401(e)) {
       ovyniaLogout();
-      const f = boardFrame();
-      if (f) f.src = "about:blank";
+      hideBoardNative();
       boardError = "";
       lastCtx?.showToast("登录已过期，请点顶栏重新登录 Ovynia 账号");
       syncAuthDom();
@@ -654,16 +676,14 @@ function openBoardDirect() {
   boardLoaded = false;
   boardLoadedEl = null;
   boardError = "";
-  const f = boardFrame();
-  if (f) f.src = BOARD_URL;
+  void showBoardNative(BOARD_URL).catch((e) => { boardError = String(e); syncAuthDom(); });
   syncAuthDom();
 }
 function refreshBoard(ctx: DesktopExtensionContext) {
   if (ovyniaLoggedIn()) {
     void loadBoardViaCode(true); // 刷新走 canvas-code 重取一次性 URL
   } else if (boardDirect) {
-    const f = boardFrame();
-    if (f) f.src = BOARD_URL;
+    void showBoardNative(BOARD_URL).catch(() => {});
   } else {
     openOvyniaAccountModal();
     ctx.showToast("请先登录 Ovynia 账号，或点「直接打开画布」");
@@ -682,9 +702,7 @@ function renderBoardEmbed(): string {
       <button class="ov-btn" data-ov-board-reload>刷新画布</button>
     </div>
     <div id="ov-board-notice-wrap">${renderBoardNotice()}</div>
-    <iframe id="ov-board-frame" class="ov-board-frame" src="${boardDirect ? BOARD_URL : "about:blank"}"
-      allow="clipboard-read; clipboard-write; fullscreen"
-      referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <div id="ov-board-frame" class="ov-board-frame"></div>
   </div>`;
 }
 
@@ -729,14 +747,14 @@ const extension: DesktopExtension = {
       boardError = ""; boardLoaded = false; boardLoadedEl = null; boardDirect = false;
       syncAuthDom();
       if (ovyniaLoggedIn()) void loadBoardViaCode(true);
-      else { const f = boardFrame(); if (f) f.src = "about:blank"; }
+      else hideBoardNative();
     });
   },
   bindEvents: (ctx) => { lastCtx = ctx; bindOnce(); },
   // 内嵌画布在场时跳过全量重渲染，避免 iframe 被反复重载丢状态；
   // 顺带兜底触发一次免登录取码（已加载标记保证不重复取）
   patchOnSnapshot: (_prev, ctx) => {
-    if (ctx.activeTab !== "ovynia-creative" || !document.getElementById("ov-board-frame")) return false;
+    if (ctx.activeTab !== "ovynia-creative" || !document.getElementById("ov-board-frame")) { hideBoardNative(); return false; }
     ensureBoardLoaded();
     return true;
   },

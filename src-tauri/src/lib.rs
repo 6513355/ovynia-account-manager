@@ -1420,6 +1420,65 @@ async fn set_desktop_left_pane_width(
     .await
 }
 
+// Ovynia 智能画布原生子 WebView：iframe 跨站 cookie 被 WKWebView ITP 拦截，
+// 必须第一方顶层导航，cookie 才能种下并带到 board 子域。
+#[cfg(desktop)]
+fn ovynia_board_url_ok(url: &tauri::Url) -> bool {
+  url.scheme() == "https"
+    && matches!(url.host_str(), Some("ovynia.com") | Some("board.ovynia.com"))
+}
+#[cfg(desktop)]
+#[tauri::command]
+async fn ovynia_board_show(
+  app: AppHandle,
+  webview: tauri::Webview,
+  url: String,
+  x: f64,
+  y: f64,
+  width: f64,
+  height: f64,
+) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("仅主界面可打开智能画布".into());
+  }
+  let parsed: tauri::Url = url.parse().map_err(|_| "画布地址无效".to_string())?;
+  if !ovynia_board_url_ok(&parsed) {
+    return Err("画布地址不在 Ovynia 域名内".into());
+  }
+  if let Some(wv) = app.get_webview("ovynia-board") {
+    wv.set_position(tauri::LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    wv.set_size(tauri::LogicalSize::new(width.max(50.0), height.max(50.0))).map_err(|e| e.to_string())?;
+    wv.navigate(parsed).map_err(|e| e.to_string())?;
+    wv.show().map_err(|e| e.to_string())?;
+    return Ok(());
+  }
+  let win = app.get_window("main").ok_or("主窗口不存在")?;
+  let builder = tauri::webview::WebviewBuilder::new("ovynia-board", tauri::WebviewUrl::External(parsed))
+    .on_navigation(|u| ovynia_board_url_ok(u) || u.as_str() == "about:blank");
+  let wv = win
+    .add_child(builder, tauri::LogicalPosition::new(x, y), tauri::LogicalSize::new(width.max(50.0), height.max(50.0)))
+    .map_err(|e| e.to_string())?;
+  wv.show().map_err(|e| e.to_string())?;
+  Ok(())
+}
+#[cfg(desktop)]
+#[tauri::command]
+async fn ovynia_board_bounds(app: AppHandle, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
+  if let Some(wv) = app.get_webview("ovynia-board") {
+    wv.set_position(tauri::LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    wv.set_size(tauri::LogicalSize::new(width.max(50.0), height.max(50.0))).map_err(|e| e.to_string())?;
+  }
+  Ok(())
+}
+#[cfg(desktop)]
+#[tauri::command]
+async fn ovynia_board_hide(app: AppHandle) -> Result<(), String> {
+  if let Some(wv) = app.get_webview("ovynia-board") {
+    let _ = wv.hide();
+  }
+  Ok(())
+}
+
 #[tauri::command]
 async fn set_app_theme(
   app: AppHandle,
@@ -4799,6 +4858,9 @@ pub fn run() {
       set_desktop_drawer_open,
       set_desktop_resizing,
       set_desktop_left_pane_width,
+      ovynia_board_show,
+      ovynia_board_bounds,
+      ovynia_board_hide,
       set_app_theme,
       set_app_language,
       open_official_site,
