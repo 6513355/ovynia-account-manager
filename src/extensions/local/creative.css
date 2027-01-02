@@ -80,3 +80,4 @@
 .ov-ms-grid{display:grid;gap:10px;padding:12px;height:calc(100% - 60px)}.ov-ms-grid.cols-2{grid-template-columns:1fr 1fr}
 .ov-ms-cell{border:1px solid rgba(128,128,128,.35);border-radius:10px;padding:10px;overflow:auto}.ov-ms-cell select{width:100%}
 .ov-ms-body{margin-top:12px;line-height:1.8}
+.ov-node-model{padding:0 11px 4px;font-size:11px;opacity:.65}

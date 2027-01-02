@@ -60,6 +60,7 @@ interface CNode {
   error: string;
   duration: number;
   ratio: string;
+  model?: string; // "pool"=能力池（客户账号额度）；其余为网站模型（扣积分）
 }
 interface CEdge {
   id: string;
@@ -92,7 +93,7 @@ function mkNode(type: NodeType, title: string, prompt: string, x: number, y: num
   return {
     id: uid(), type, title, prompt, x, y,
     status: "idle", output: "", candidates: [], chosen: "", error: "",
-    duration: type === "video" ? 5 : 0, ratio: "9:16",
+    duration: type === "video" ? 5 : 0, ratio: "9:16", model: "ovynia",
   };
 }
 function templateProject(kind: string): CProject {
@@ -149,7 +150,6 @@ function upstream(p: CProject, node: CNode): CNode[] {
 /* ---------------- 能力池 ---------------- */
 type PoolKind="write"|"image"|"video"|"review";
 const POOL_LABEL:Record<PoolKind,string>={write:"文案",image:"生图",video:"视频",review:"视觉审阅"};
-let boardChannel:"credits"|"account"=load("ovynia_board_channel","credits");
 let poolPick:Partial<Record<PoolKind,string>>=load("ovynia_pool_pick",{});
 let poolCursor:Partial<Record<PoolKind,number>>={};
 function onlineAccounts(ctx:DesktopExtensionContext){return ctx.snapshot.accounts.filter(a=>a.authState==="authenticated");}
@@ -169,6 +169,15 @@ async function accountGenerate(ctx:DesktopExtensionContext,kind:PoolKind,prompt:
   const text=String(last?.content??last?.text??"");
   if(!text) throw new Error(`已发送到账号「${acc.alias}」，回复生成中，请到该账号对话查看后把结果填回节点。`);
   return text;
+}
+async function ovyniaGenerate(type:"text"|"image"|"video",prompt:string,extra:Record<string,unknown>):Promise<{text?:string;url?:string}>{
+  if(!ovyniaLoggedIn()) throw new Error("未登录 Ovynia 账号：请点顶栏「登录」，网站模型生成将扣积分；或把节点模型切到「能力池（客户账号）」。");
+  const data=await ovyniaApi("/api/desktop/generate",{auth:true,body:{type,prompt,...extra}});
+  const url=String(data.url??data.imageUrl??data.videoUrl??"");
+  const text=String(data.text??data.output??"");
+  if(!url&&!text) throw new Error("Ovynia 未返回结果，请查网站任务记录。");
+  void ovyniaRefreshMe().catch(()=>{});
+  return {text:text||undefined,url:url||undefined};
 }
 async function runNode(ctx: DesktopExtensionContext, p: CProject, node: CNode): Promise<void> {
   const ups = upstream(p, node);
@@ -195,12 +204,23 @@ async function runNode(ctx: DesktopExtensionContext, p: CProject, node: CNode): 
       a.download = `${p.name}-导出.txt`;
       a.click();
       URL.revokeObjectURL(a.href);
-    } else if (node.type === "write") {
-      node.output = await accountGenerate(ctx, "write", `${node.prompt}\n\n上游内容：\n${upText}`);
-    } else if (node.type === "image") {
-      node.output = await accountGenerate(ctx, "image", `请生成图片（画幅${node.ratio}）：${node.prompt}\n${upText}`);
-    } else {
-      node.output = await accountGenerate(ctx, "video", `请生成视频（画幅${node.ratio}，${node.duration}秒）：${node.prompt}\n${upText}`);
+    } else if (node.type === "write" || node.type === "image" || node.type === "video") {
+      const kind: PoolKind = node.type === "write" ? "write" : node.type;
+      if (node.model === "pool") {
+        // 能力池：客户绑定智能体账号额度，不扣网站积分
+        const ask = node.type === "write" ? `${node.prompt}\n\n上游内容：\n${upText}`
+          : node.type === "image" ? `请生成图片（画幅${node.ratio}）：${node.prompt}\n${upText}`
+          : `请生成视频（画幅${node.ratio}，${node.duration}秒）：${node.prompt}\n${upText}`;
+        node.output = await accountGenerate(ctx, kind, ask);
+      } else {
+        // 网站模型：扣 Ovynia 积分
+        const r = await ovyniaGenerate(node.type === "write" ? "text" : node.type,
+          `${node.prompt}\n${upText}`.trim(),
+          node.type === "video" ? { duration: node.duration, ratio: node.ratio }
+            : node.type === "image" ? { ratio: node.ratio } : {});
+        node.output = r.url ?? r.text ?? "";
+        if (r.url && node.type === "image") node.candidates = [r.url];
+      }
     }
     node.status = "done";
   } catch (e) {
@@ -262,6 +282,7 @@ function renderCreative(ctx: DesktopExtensionContext): string {
         return `<div class="ov-node ${selectedNodeId === n.id ? "sel" : ""} st-${n.status}" data-ov-node="${n.id}" style="left:${n.x}px;top:${n.y}px;border-top:3px solid ${meta.color}">
           <div class="ov-node-head" data-ov-drag="${n.id}"><span>${meta.label}</span><b>${esc(n.title)}</b>
             <span class="ov-node-st">${n.status === "running" ? "运行中…" : n.status === "done" ? "✓" : n.status === "error" ? "✕" : ""}</span></div>
+          ${(n.type === "write" || n.type === "image" || n.type === "video") ? `<div class="ov-node-model">${n.model === "pool" ? "能力池（客户账号）" : "Ovynia 模型 · 扣积分"}</div>` : ""}
           ${preview}
           ${n.error ? `<div class="ov-node-err">${esc(n.error)}</div>` : ""}
           <button class="ov-port in" data-ov-port-in="${n.id}" title="输入端口"></button>
@@ -272,7 +293,7 @@ function renderCreative(ctx: DesktopExtensionContext): string {
   return `<div class="ov-creative">
     <aside class="ov-side">
       <h3>创作工作台</h3>
-      <div class="ov-side-sub">节点画布 · 能力池调度（客户账号额度）</div>
+      <div class="ov-side-sub">节点画布 · 每节点选模型：网站模型扣积分 / 能力池走客户账号</div>
       <h4>能力池</h4>
       ${(Object.keys(POOL_LABEL) as PoolKind[]).map(k=>`<label class="ov-pool-row">${POOL_LABEL[k]}<select data-ov-pool="${k}"><option value="">自动选在线账号</option>${onlineAccounts(ctx).map(a=>`<option value="${a.uuid}" ${poolPick[k]===a.uuid?"selected":""}>${esc(a.alias)}（${esc(String(a.providerId))}）</option>`).join("")}</select></label>`).join("")}
       <div class="ov-empty">在线账号 ${onlineAccounts(ctx).length} 个；未指定时按顺序轮询。</div>
@@ -303,6 +324,11 @@ function renderCreative(ctx: DesktopExtensionContext): string {
         <b>${NODE_META[sel.type].label} · ${esc(sel.title)}</b>
         <input id="ov-ins-title" value="${esc(sel.title)}" placeholder="节点名称"/>
         <textarea id="ov-ins-prompt" rows="3" placeholder="提示词 / 文本内容">${esc(sel.prompt)}</textarea>
+        ${(sel.type === "write" || sel.type === "image" || sel.type === "video") ? `<label>模型<select id="ov-ins-model">
+          <option value="ovynia" ${sel.model !== "pool" ? "selected" : ""}>${sel.type === "write" ? "Ovynia 文案模型" : sel.type === "image" ? "Ovynia 生图模型" : "Ovynia 视频模型"}（扣网站积分）</option>
+          <option value="pool" ${sel.model === "pool" ? "selected" : ""}>能力池（客户账号 · 不扣积分）</option>
+        </select></label>
+        ${sel.model === "pool" ? `<label>${POOL_LABEL[sel.type === "write" ? "write" : sel.type]}账号<select data-ov-pool="${sel.type === "write" ? "write" : sel.type}"><option value="">自动选在线账号</option>${onlineAccounts(ctx).map(a=>`<option value="${a.uuid}" ${(poolPick as Record<string,string|undefined>)[sel.type === "write" ? "write" : sel.type]===a.uuid?"selected":""}>${esc(a.alias)}（${esc(String(a.providerId))}）</option>`).join("")}</select></label>` : ""}` : ""}
         ${sel.type === "video" ? `<label>时长(秒)<input id="ov-ins-dur" type="number" min="4" max="30" value="${sel.duration}"/></label>` : ""}
         ${(sel.type === "video" || sel.type === "image") ? `<label>画幅<select id="ov-ins-ratio">${["9:16", "16:9", "1:1", "4:3", "3:4"].map((r) => `<option ${sel.ratio === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>` : ""}
         <button class="ov-btn primary" data-ov-run="${sel.id}">运行当前节点</button>
@@ -398,14 +424,12 @@ function bindOnce() {
     const ctx = lastCtx;
     if (!ctx) return;
     const el = (ev.target as HTMLElement).closest<HTMLElement>(
-      "[data-ov-channel],[data-ov-pool-send],[data-ov-plugin-page],[data-ov-plugin-toggle],[data-ov-plugin-uninstall],[data-ov-plugin-install],[data-ov-plugin-import],[data-ov-ms-count],[data-ov-board-reload],[data-ov-board-direct],[data-ov-auth-open],[data-ov-auth-refresh],[data-ov-auth-logout],[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
+      "[data-[data-ov-plugin-page],[data-ov-plugin-toggle],[data-ov-plugin-uninstall],[data-ov-plugin-install],[data-ov-plugin-import],[data-ov-ms-count],[data-ov-board-reload],[data-ov-board-direct],[data-ov-auth-open],[data-ov-auth-refresh],[data-ov-auth-logout],[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
     );
     if (!el) return;
     const p = activeProject();
     const rerender = () => ctx.rerender();
     if (el.dataset.ovMsCount) { msCount=Number(el.dataset.ovMsCount)===4?4:2; save("ovynia_ms_count",msCount); rerender(); return; }
-    if (el.dataset.ovChannel) { boardChannel=el.dataset.ovChannel as "credits"|"account"; save("ovynia_board_channel",boardChannel); syncBoardChannelDom(); return; }
-    if (el.hasAttribute("data-ov-pool-send")) { void sendBoardPoolPrompt(ctx); return; }
     if (el.dataset.ovPluginPage) { pluginPage = el.dataset.ovPluginPage as typeof pluginPage; pluginMsg = ""; rerender(); return; }
     if (el.dataset.ovPluginToggle) { const pl = ovPlugins.find((x) => x.id === el.dataset.ovPluginToggle); if (pl) { pl.enabled = !pl.enabled; save(PLUGIN_KEY, ovPlugins); pluginMsg = `插件「${pl.name}」已${pl.enabled ? "启用" : "停用"}`; } rerender(); return; }
     if (el.dataset.ovPluginUninstall) { ovPlugins = ovPlugins.filter((x) => x.id !== el.dataset.ovPluginUninstall); save(PLUGIN_KEY, ovPlugins); pluginMsg = "插件已卸载"; rerender(); return; }
@@ -503,6 +527,11 @@ function bindOnce() {
     if (el.dataset.ovNode) { selectedNodeId = el.dataset.ovNode; rerender(); }
   });
   document.addEventListener("change", (ev) => {
+    if ((ev.target as HTMLElement).id === "ov-ins-model") {
+      const p = activeProject(); const n = p?.nodes.find((x) => x.id === selectedNodeId);
+      if (n) { n.model = (ev.target as HTMLSelectElement).value; persistProjects(); lastCtx?.rerender(); }
+      return;
+    }
     const sel=(ev.target as HTMLElement).closest<HTMLSelectElement>("[data-ov-pool]");
     if(sel){ poolPick[sel.dataset.ovPool as PoolKind]=sel.value||undefined; save("ovynia_pool_pick",poolPick); lastCtx?.showToast("能力池已更新"); return; }
     const ms=(ev.target as HTMLElement).closest<HTMLSelectElement>("[data-ov-ms-cell]");
@@ -698,46 +727,18 @@ function refreshBoard(ctx: DesktopExtensionContext) {
   }
 }
 
-function syncBoardChannelDom() {
-  document.querySelectorAll<HTMLElement>("[data-ov-channel]").forEach((b) =>
-    b.classList.toggle("active", b.dataset.ovChannel === boardChannel));
-  const panel = document.getElementById("ov-board-pool");
-  if (panel) panel.style.display = boardChannel === "account" ? "" : "none";
-  boardLastRect = ""; // 面板显隐改变画布区域，强制同步 bounds
-}
-async function sendBoardPoolPrompt(ctx: DesktopExtensionContext) {
-  const kind = ((document.getElementById("ov-pool-kind") as HTMLSelectElement)?.value || "write") as PoolKind;
-  const prompt = (document.getElementById("ov-pool-prompt") as HTMLTextAreaElement)?.value.trim() || "";
-  const out = document.getElementById("ov-pool-result");
-  if (!prompt) { ctx.showToast("请先填写要发送给能力池账号的内容"); return; }
-  if (out) out.textContent = "已发送到能力池账号，等待回复…";
-  try {
-    const text = await accountGenerate(ctx, kind, prompt);
-    if (out) out.textContent = text;
-  } catch (e) {
-    if (out) out.textContent = e instanceof Error ? e.message : String(e);
-  }
-}
 function renderBoardEmbed(ctx: DesktopExtensionContext): string {
+  void ctx;
   queueMicrotask(() => { startBoardSync(); ensureBoardLoaded(); });
+  // 画布全幅：上方只留一条细栏，不再放能力池大面板挤压画布。
+  // 能力池在创作工作台文案/图片/视频节点的模型选择里（客户账号额度）；
+  // 智能画布内生成走网站模型扣积分。
   return `<div class="ov-board">
     <div class="ov-board-bar">
-      <b>智能画布</b><span>Ovynia 网站板块 · 顶栏登录后自动免登录打开</span>
-      <span class="ov-node-lib">
-        <button data-ov-channel="credits" class="${boardChannel==="credits"?"active":""}">网站积分</button>
-        <button data-ov-channel="account" class="${boardChannel==="account"?"active":""}">能力池（客户账号）</button>
-      </span>
+      <b>智能画布</b><span>顶栏登录后自动免登录打开 · 画布内生成扣网站积分</span>
       <span class="ov-toolbar-sp"></span>
       <span class="ov-auth-area" id="ov-auth-area">${renderAuthArea()}</span>
       <button class="ov-btn" data-ov-board-reload>刷新画布</button>
-    </div>
-    <div id="ov-board-pool" style="display:${boardChannel==="account"?"":"none"}">
-      <div class="ov-board-notice"><span>能力池通道：生成走客户绑定的智能体账号额度，不扣网站积分。选账号后把提示词发过去，结果回填下方，可复制到画布节点；画布内直接生成仍扣网站积分。</span></div>
-      ${(Object.keys(POOL_LABEL) as PoolKind[]).map(k=>`<label class="ov-pool-row">${POOL_LABEL[k]}<select data-ov-pool="${k}"><option value="">自动选在线账号</option>${onlineAccounts(ctx).map(a=>`<option value="${a.uuid}" ${poolPick[k]===a.uuid?"selected":""}>${esc(a.alias)}（${esc(String(a.providerId))}）</option>`).join("")}</select></label>`).join("")}
-      <label class="ov-pool-row">类型<select id="ov-pool-kind"><option value="write">文案</option><option value="image">生图</option><option value="video">视频</option><option value="review">视觉审阅</option></select></label>
-      <textarea id="ov-pool-prompt" rows="3" placeholder="填写提示词，发送到能力池账号生成"></textarea>
-      <button class="ov-btn primary" data-ov-pool-send>发送到能力池账号</button>
-      <div id="ov-pool-result" class="ov-ins-out"></div>
     </div>
     <div id="ov-board-notice-wrap">${renderBoardNotice()}</div>
     <div id="ov-board-frame" class="ov-board-frame"></div>
