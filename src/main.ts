@@ -61,6 +61,9 @@ if (typeof window !== "undefined") {
   });
 }
 import "./styles.css";
+import { initOvyniaAuth, openOvyniaAccountModal, ovyniaCredits, ovyniaLoggedIn, ovyniaUser, OVN_AUTH_EVENT } from "./ovynia_auth";
+initOvyniaAuth();
+window.addEventListener(OVN_AUTH_EVENT, () => { try { render(); } catch {} });
 import { getAgentPluginsBridge } from "./extensions/plugin_bridge";
 const pluginsBridge = getAgentPluginsBridge();
 import {
@@ -7683,16 +7686,15 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
           <button class="glass-seg-btn icon-pill ${themeMode === "system" ? "active" : ""}" data-appearance-theme="system" title="${tHtml("跟随系统")}" type="button">${ICON_THEME_SYSTEM}</button>
         </div>
         ${(() => {
-          const acct = state.cloudAccount;
-          const loggedIn = Boolean(acct?.loggedIn);
-          const acctName = acct?.username?.trim() || "";
-          const initial = acctName ? acctName[0].toUpperCase() : "U";
-          const isPro = isEffectiveAccountPro(state);
-          const showProUi = shouldShowProAccountUi(state);
-          if (!loggedIn) {
-            return `<button id="open-account-btn" class="glass-account-pill" title="${tHtml("登录或注册Ovynia账号")}" type="button"><span class="glass-account-icon">${ICON_ME}</span><span>${tHtml("登录")}</span></button>`;
+          // 统一账号：顶栏登录 = Ovynia 网站账号
+          if (!ovyniaLoggedIn()) {
+            return `<button id="open-account-btn" class="glass-account-pill" title="${tHtml("登录Ovynia网站账号")}" type="button"><span class="glass-account-icon">${ICON_ME}</span><span>${tHtml("登录")}</span></button>`;
           }
-          return `<button id="open-account-btn" class="glass-account-pill is-logged-in" title="${tHtml("管理Ovynia账号：{0}", acctName)}" type="button"><span class="glass-account-avatar">${escapeHtml(initial)}</span><span class="glass-account-name">${escapeHtml(acctName)}</span>${showProUi && isPro ? `<span class="account-pro-badge">PRO</span>` : ""}</button>`;
+          const u = ovyniaUser();
+          const acctName = u?.email || u?.name || t("已登录");
+          const initial = acctName[0].toUpperCase();
+          const credits = ovyniaCredits();
+          return `<button id="open-account-btn" class="glass-account-pill is-logged-in" title="${tHtml("Ovynia账号：{0}", acctName)}" type="button"><span class="glass-account-avatar">${escapeHtml(initial)}</span><span class="glass-account-name">${escapeHtml(acctName)}</span><span class="account-pro-badge">${credits === null ? tHtml("积分…") : `${tHtml("积分")} ${credits.toLocaleString("zh-CN")}`}</span></button>`;
         })()}
         <button id="sync-btn" class="glass-icon-pill ${syncInd?.dotClass === "online" ? "active" : ""}" title="${escapeHtml(syncInd ? syncInd.tooltip : t("多端加密同步"))}" type="button">${ICON_SYNC}</button>
         ${updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? `<button id="check-update-btn" class="lg-topbar-chip active" title="${tHtml("发现新版本")}" type="button">${tHtml("更新")}</button>` : ""}
@@ -17289,7 +17291,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       }
     }
     const quickCmds: Array<{ label: string; tag: string; action: string }> = [
-      { label: state.cloudAccount?.loggedIn ? t("管理Ovynia账号与设备") : t("登录 / 注册Ovynia账号"), tag: t("账号"), action: "open-account" },
+      { label: ovyniaLoggedIn() ? t("管理Ovynia账号") : t("登录Ovynia网站账号"), tag: t("账号"), action: "open-account" },
       { label: t("打开外观与毛玻璃设置"), tag: t("设置"), action: "open-appearance" },
       { label: t("切换浅色 / 深色主题"), tag: t("主题"), action: "cycle-theme" },
       { label: t("打开 GitHub 开源仓库"), tag: "GitHub", action: "open-github" },
@@ -23699,6 +23701,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   };
 
+  void openAccountModal; // 上游云账号弹窗保留代码，入口已统一为 Ovynia 网站账号
   const openSyncModal = async (opts?: { preferOfficial?: boolean; preferCloudTab?: boolean }) => {
     if (modal.kind !== "none") return;
     trackFeature("modal.sync");
@@ -25549,12 +25552,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       }
     });
 
-    document.querySelector("#welfare-open-account-btn")?.addEventListener("click", () => {
-      void openAccountModal();
-    });
+    document.querySelector("#welfare-open-account-btn")?.addEventListener("click", () => openOvyniaAccountModal());
     document.querySelectorAll<HTMLButtonElement>("[data-welfare-open-account]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        void openAccountModal();
+        openOvyniaAccountModal();
       });
     });
 
@@ -27920,9 +27921,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void applyFrontendUiZoom(100, false);
   });
 
-  document.querySelector("#open-account-btn")?.addEventListener("click", () => {
-    void openAccountModal();
-  });
+  document.querySelectorAll("#open-account-btn").forEach((b) => b.addEventListener("click", () => openOvyniaAccountModal()));
 
   document.querySelector("#sync-btn")?.addEventListener("click", () => {
     void openSyncModal();
@@ -36977,7 +36976,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const payload = btn.dataset.cmdPayload || "";
       await setModal({ kind: "none" });
       if (act === "open-account") {
-        await openAccountModal();
+        openOvyniaAccountModal();
       } else if (act === "switch-account") {
         const [pid, uuid] = payload.split("::");
         if (pid && uuid) {

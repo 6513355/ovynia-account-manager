@@ -1,6 +1,6 @@
 // Ovynia 自研扩展：创作工作台节点画布 + 社交指纹容器入口。
 // 照官方版体验自研实现，不含任何 Pro 私有代码。
-// Ovynia 账号在桌面端登录（邮箱密码 / 邮箱验证码），token 存 CFG_KEY，
+// 统一账号：顶栏登录 Ovynia 网站账号（见 src/ovynia_auth.ts），
 // 模型调用与智能画布免登录都走网站积分账号，失败明示不假成功。
 // 指纹容器：社区版为独立容器档案（种子指纹/代理/时区/语言）+ iframe 预览；
 // 内核级指纹预留 fingerprint-chromium 接口（kernelPath 配置，后续接 CDP 驱动）。
@@ -10,6 +10,11 @@ import type {
   DesktopExtensionTab,
 } from "../index";
 import "./creative.css";
+import {
+  initOvyniaAuth, isOvynia401, openOvyniaAccountModal, ovyniaApi, ovyniaBase,
+  ovyniaCredits, ovyniaLoggedIn, ovyniaLogout, ovyniaRefreshMe, ovyniaToken,
+  ovyniaUser, setOvyniaBaseToken, OVN_AUTH_EVENT,
+} from "../../ovynia_auth";
 
 /* ---------------- 通用 ---------------- */
 const esc = (s: string) =>
@@ -30,39 +35,8 @@ function save(key: string, value: unknown) {
 }
 
 /* ---------------- Ovynia API 配置 ---------------- */
-interface OvyniaConfig {
-  baseUrl: string;
-  token: string;
-}
-const CFG_KEY = "ovynia_desktop_api_v1";
-let cfg: OvyniaConfig = load(CFG_KEY, { baseUrl: "https://ovynia.com", token: "" });
+let cfg = { baseUrl: ovyniaBase(), token: ovyniaToken() };
 
-/* ---------------- Ovynia 账号（桌面端登录） ----------------
-   契约（base 默认 https://ovynia.com，可由 cfg.baseUrl 覆盖）：
-   POST /api/desktop/auth/login {email,password} -> {token,user:{id,email,name},credits}
-   POST /api/desktop/auth/otp/send {email} -> {ok:true}
-   POST /api/desktop/auth/otp/verify {email,code} -> 同 login
-   GET  /api/desktop/me (Bearer) -> {user,credits}
-   POST /api/desktop/canvas-code (Bearer) -> {url} 一次性画布免登录 URL */
-interface OvyniaUser {
-  id: string;
-  email: string;
-  name: string;
-}
-let authUser: OvyniaUser | null = null;
-let authCredits: number | null = null;
-let showLogin = false;
-let loginMode: "password" | "otp" = "password";
-let loginEmail = "";
-let loginCode = "";
-let loginBusy = false;
-let loginError = "";
-let loginNotice = "";
-let otpCountdown = 0;
-let otpTimer: ReturnType<typeof setInterval> | undefined;
-let authInitStarted = false;
-// 画布加载状态：boardLoadedEl 记录已用一次性 URL 加载过的 iframe 元素，
-// 同一元素不重复取码；元素被重建（切页回来等）时才重新取码。
 let boardLoading = false;
 let boardLoadPending = false;
 let boardLoaded = false;
@@ -70,77 +44,20 @@ let boardLoadedEl: HTMLIFrameElement | null = null;
 let boardDirect = false;
 let boardError = "";
 
-function apiBase(): string {
-  return (cfg.baseUrl || "https://ovynia.com").replace(/\/+$/, "");
-}
-function parseUser(raw: unknown): OvyniaUser | null {
-  if (!raw || typeof raw !== "object") return null;
-  const u = raw as Record<string, unknown>;
-  const email = String(u.email ?? "");
-  if (!email && !u.id) return null;
-  return { id: String(u.id ?? ""), email, name: String(u.name ?? "") };
-}
-function parseCredits(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === "") return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
-}
-async function desktopApi(
-  path: string,
-  opts: { method?: string; body?: Record<string, unknown>; auth?: boolean } = {}
-): Promise<Record<string, unknown>> {
-  let resp: Response;
-  try {
-    resp = await fetch(`${apiBase()}${path}`, {
-      method: opts.method ?? "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(opts.auth ? { Authorization: `Bearer ${cfg.token.trim()}` } : {}),
-      },
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-    });
-  } catch (e) {
-    throw new Error(`无法连接 Ovynia（${apiBase()}）：${e instanceof Error ? e.message : String(e)}`);
-  }
-  const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!resp.ok) {
-    const msg = String(data.error ?? data.message ?? `请求失败（${resp.status}）`);
-    throw Object.assign(new Error(msg), { status: resp.status });
-  }
-  return data;
-}
-const is401 = (e: unknown) => (e as { status?: number })?.status === 401;
-function persistToken(token: string) {
-  cfg = { ...cfg, token };
-  save(CFG_KEY, cfg);
-}
-function clearAuth(promptRelogin: boolean) {
-  persistToken("");
-  authUser = null;
-  authCredits = null;
-  boardLoaded = false;
-  boardLoadedEl = null;
-  boardDirect = false;
-  if (promptRelogin) {
-    showLogin = true;
-    loginError = "登录已过期，请重新登录 Ovynia 账号。";
-  }
-}
-
 async function ovyniaGenerate(
   type: "text" | "image" | "video",
   prompt: string,
   extra: Record<string, unknown>
 ): Promise<{ text?: string; url?: string }> {
-  if (!cfg.token.trim()) {
-    throw new Error("未登录 Ovynia 账号：请在创作工作台右上角登录，生成将扣网站积分。");
+  if (!ovyniaLoggedIn()) {
+    throw new Error("未登录 Ovynia 账号：请点顶栏「登录」，生成将扣网站积分。");
   }
-  const base = cfg.baseUrl.replace(/\/+$/, "");
+  const base = ovyniaBase();
   let resp: Response;
   try {
     resp = await fetch(`${base}/api/desktop/generate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.token.trim()}` },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ovyniaToken()}` },
       body: JSON.stringify({ type, prompt, ...extra }),
     });
   } catch (e) {
@@ -498,35 +415,16 @@ function bindOnce() {
     const ctx = lastCtx;
     if (!ctx) return;
     const el = (ev.target as HTMLElement).closest<HTMLElement>(
-      "[data-ov-board-reload],[data-ov-board-direct],[data-ov-auth-toggle],[data-ov-auth-open],[data-ov-auth-mode],[data-ov-auth-login],[data-ov-auth-otp-send],[data-ov-auth-otp-verify],[data-ov-auth-refresh],[data-ov-auth-logout],[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-cfg],[data-ov-cfg-save],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
+      "[data-ov-board-reload],[data-ov-board-direct],[data-ov-auth-open],[data-ov-auth-refresh],[data-ov-auth-logout],[data-ov-tpl],[data-ov-proj],[data-ov-proj-del],[data-ov-add],[data-ov-node],[data-ov-port-out],[data-ov-port-in],[data-ov-edge],[data-ov-run],[data-ov-runall],[data-ov-del],[data-ov-zoom],[data-ov-cfg],[data-ov-cfg-save],[data-ov-choose],[data-ov-fp],[data-ov-fp-add],[data-ov-fp-save],[data-ov-fp-del],[data-ov-fp-seed]"
     );
     if (!el) return;
     const p = activeProject();
     const rerender = () => ctx.rerender();
     if (el.hasAttribute("data-ov-board-reload")) { refreshBoard(ctx); return; }
     if (el.hasAttribute("data-ov-board-direct")) { openBoardDirect(); return; }
-    if (el.hasAttribute("data-ov-auth-open")) {
-      showLogin = true;
-      syncAuthDom(true);
-      return;
-    }
-    if (el.hasAttribute("data-ov-auth-toggle")) {
-      showLogin = !showLogin;
-      loginError = "";
-      syncAuthDom(true);
-      return;
-    }
-    if (el.dataset.ovAuthMode) {
-      loginMode = el.dataset.ovAuthMode === "otp" ? "otp" : "password";
-      loginError = "";
-      syncAuthDom(true);
-      return;
-    }
-    if (el.hasAttribute("data-ov-auth-login")) { void loginWithPassword(ctx); return; }
-    if (el.hasAttribute("data-ov-auth-otp-send")) { void sendOtp(ctx); return; }
-    if (el.hasAttribute("data-ov-auth-otp-verify")) { void loginWithOtp(ctx); return; }
-    if (el.hasAttribute("data-ov-auth-refresh")) { void refreshMe(ctx, true); return; }
-    if (el.hasAttribute("data-ov-auth-logout")) { logout(ctx); return; }
+    if (el.hasAttribute("data-ov-auth-open")) { openOvyniaAccountModal(); return; }
+    if (el.hasAttribute("data-ov-auth-refresh")) { void ovyniaRefreshMe().then(() => syncAuthDom()).catch((e) => ctx.showToast(`刷新失败：${e instanceof Error ? e.message : String(e)}`)); return; }
+    if (el.hasAttribute("data-ov-auth-logout")) { ovyniaLogout(); return; }
     if (el.dataset.ovTpl) {
       const proj = templateProject(el.dataset.ovTpl);
       projects.unshift(proj); activeProjectId = proj.id; selectedNodeId = "";
@@ -545,7 +443,7 @@ function bindOnce() {
         baseUrl: (document.getElementById("ov-cfg-base") as HTMLInputElement)?.value.trim() || "https://ovynia.com",
         token: (document.getElementById("ov-cfg-token") as HTMLInputElement)?.value.trim() || "",
       };
-      save(CFG_KEY, cfg); showCfg = false;
+      setOvyniaBaseToken(cfg.baseUrl, cfg.token); showCfg = false;
       ctx.showToast(cfg.token ? "Ovynia 接口已保存" : "未填 token，生成会报错提示");
       rerender(); return;
     }
@@ -613,14 +511,6 @@ function bindOnce() {
     if (el.dataset.ovNode) { selectedNodeId = el.dataset.ovNode; rerender(); }
   });
   document.addEventListener("input", (ev) => {
-    if ((ev.target as HTMLElement).id === "ov-login-email") {
-      loginEmail = (ev.target as HTMLInputElement).value;
-      return;
-    }
-    if ((ev.target as HTMLElement).id === "ov-login-code") {
-      loginCode = (ev.target as HTMLInputElement).value;
-      return;
-    }
     const p = activeProject();
     const sel = p?.nodes.find((n) => n.id === selectedNodeId);
     if (!p || !sel) return;
@@ -632,16 +522,6 @@ function bindOnce() {
     else if (id === "ov-ins-ratio") sel.ratio = val;
     else return;
     persistProjects();
-  });
-  // 登录面板回车提交
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Enter" || !lastCtx) return;
-    const id = (ev.target as HTMLElement).id;
-    if (id === "ov-login-email" || id === "ov-login-password" || id === "ov-login-code") {
-      ev.preventDefault();
-      if (loginMode === "otp") void loginWithOtp(lastCtx);
-      else void loginWithPassword(lastCtx);
-    }
   });
   // 节点拖拽
   document.addEventListener("pointerdown", (ev) => {
@@ -681,80 +561,44 @@ const BOARD_URL = "https://board.ovynia.com/";
 void renderCreative; // 原节点画布保留，入口已切内嵌智能画布
 
 function renderAuthArea(): string {
-  if (!cfg.token.trim()) {
-    return `<button class="ov-btn primary" data-ov-auth-toggle>登录 Ovynia 账号</button>`;
+  if (!ovyniaLoggedIn()) {
+    return `<button class="ov-btn primary" data-ov-auth-open>登录 Ovynia 账号</button>`;
   }
-  const who = authUser?.email || authUser?.name || "已登录";
-  const credits = authCredits === null ? "积分加载中…" : `积分 ${authCredits.toLocaleString("zh-CN")}`;
+  const who = ovyniaUser()?.email || ovyniaUser()?.name || "已登录";
+  const credits = ovyniaCredits();
   return `<span class="ov-auth-who" title="${esc(who)}">${esc(who)}</span>
-    <span class="ov-auth-credits">${esc(credits)}</span>
+    <span class="ov-auth-credits">${credits === null ? "积分加载中…" : `积分 ${credits.toLocaleString("zh-CN")}`}</span>
     <button class="ov-btn" data-ov-auth-refresh>刷新</button>
     <button class="ov-btn" data-ov-auth-logout>退出</button>`;
-}
-function renderLoginPanel(): string {
-  if (!showLogin || cfg.token.trim()) return "";
-  const otpBtn = otpCountdown > 0 ? `${otpCountdown} 秒后重发` : "发送验证码";
-  return `<div class="ov-login">
-    <div class="ov-login-tabs">
-      <button class="ov-login-tab ${loginMode === "password" ? "active" : ""}" data-ov-auth-mode="password">邮箱密码登录</button>
-      <button class="ov-login-tab ${loginMode === "otp" ? "active" : ""}" data-ov-auth-mode="otp">邮箱验证码登录</button>
-    </div>
-    <label>邮箱<input id="ov-login-email" type="email" autocomplete="username"
-      value="${esc(loginEmail)}" placeholder="Ovynia 账号邮箱"/></label>
-    ${loginMode === "password"
-      ? `<label>密码<input id="ov-login-password" type="password" autocomplete="current-password" placeholder="账号密码"/></label>
-         <button class="ov-btn primary" data-ov-auth-login ${loginBusy ? "disabled" : ""}>${loginBusy ? "登录中…" : "登录"}</button>`
-      : `<label>验证码<span class="ov-login-code-row">
-           <input id="ov-login-code" type="text" inputmode="numeric" autocomplete="one-time-code" value="${esc(loginCode)}" placeholder="邮箱验证码"/>
-           <button class="ov-btn" id="ov-otp-send" data-ov-auth-otp-send ${otpCountdown > 0 || loginBusy ? "disabled" : ""}>${otpBtn}</button>
-         </span></label>
-         <button class="ov-btn primary" data-ov-auth-otp-verify ${loginBusy ? "disabled" : ""}>${loginBusy ? "登录中…" : "登录"}</button>`}
-    <div class="ov-login-msg">
-      <span class="ov-login-error" id="ov-login-error">${esc(loginError)}</span>
-      <span class="ov-login-notice" id="ov-login-notice">${esc(loginNotice)}</span>
-    </div>
-    <span class="ov-login-hint">使用 Ovynia 网站账号登录，积分与网站同步；没有账号请先在 ovynia.com 注册。</span>
-  </div>`;
 }
 function renderBoardNotice(): string {
   if (boardLoading) return `<div class="ov-board-notice">正在免登录打开智能画布…</div>`;
   if (boardError) {
     return `<div class="ov-board-notice error"><span>${esc(boardError)}</span>
-      ${cfg.token.trim() ? `<button class="ov-btn" data-ov-board-reload>重试</button>` : ""}
+      ${ovyniaLoggedIn() ? `<button class="ov-btn" data-ov-board-reload>重试</button>` : ""}
       <button class="ov-btn" data-ov-board-direct>直接打开画布</button></div>`;
   }
-  if (!cfg.token.trim() && !boardDirect) {
-    return `<div class="ov-board-notice"><span>请先登录 Ovynia 账号，登录后智能画布免登录打开、积分与网站同步。</span>
+  if (!ovyniaLoggedIn() && !boardDirect) {
+    return `<div class="ov-board-notice"><span>请点顶栏「登录」用 Ovynia 网站账号登录，登录后智能画布自动免登录打开。</span>
       <button class="ov-btn primary" data-ov-auth-open>登录 Ovynia 账号</button>
       <button class="ov-btn" data-ov-board-direct>直接打开画布</button></div>`;
   }
   return "";
 }
-// 局部更新账号区/提示条（panel=true 时连登录面板一起），不触碰 iframe。
-function syncAuthDom(panel = false) {
+// 局部更新账号区/提示条，不触碰 iframe。
+function syncAuthDom() {
+  cfg = { baseUrl: ovyniaBase(), token: ovyniaToken() };
   const area = document.getElementById("ov-auth-area");
   if (area) area.innerHTML = renderAuthArea();
   const notice = document.getElementById("ov-board-notice-wrap");
   if (notice) notice.innerHTML = renderBoardNotice();
-  if (panel) {
-    const wrap = document.getElementById("ov-login-wrap");
-    if (wrap) wrap.innerHTML = renderLoginPanel();
-  }
-}
-function setLoginMsg(error: string, notice = "") {
-  loginError = error;
-  loginNotice = notice;
-  const e = document.getElementById("ov-login-error");
-  if (e) e.textContent = error;
-  const n = document.getElementById("ov-login-notice");
-  if (n) n.textContent = notice;
 }
 function boardFrame(): HTMLIFrameElement | null {
   return document.getElementById("ov-board-frame") as HTMLIFrameElement | null;
 }
 
 async function loadBoardViaCode(force: boolean): Promise<void> {
-  const token = cfg.token.trim();
+  const token = ovyniaToken();
   if (!token) return;
   if (boardLoading) { boardLoadPending = true; return; }
   if (!force && boardError) return; // 失败后等手动刷新重试，避免快照反复取码
@@ -765,8 +609,8 @@ async function loadBoardViaCode(force: boolean): Promise<void> {
   boardError = "";
   syncAuthDom();
   try {
-    const data = await desktopApi("/api/desktop/canvas-code", { auth: true, body: {} });
-    if (cfg.token.trim() !== token) return; // 期间已退出/换账号，丢弃旧码
+    const data = await ovyniaApi("/api/desktop/canvas-code", { auth: true, body: {} });
+    if (ovyniaToken() !== token) return;
     const url = String(data.url ?? "");
     if (!url) throw new Error("Ovynia 未返回画布免登录地址，请点「刷新画布」重试。");
     const cur = boardFrame();
@@ -780,16 +624,16 @@ async function loadBoardViaCode(force: boolean): Promise<void> {
       boardLoaded = false;
     }
   } catch (e) {
-    if (cfg.token.trim() !== token) return;
+    if (ovyniaToken() !== token) return;
     boardLoaded = false;
     boardLoadedEl = null;
-    if (is401(e)) {
-      clearAuth(true);
+    if (isOvynia401(e)) {
+      ovyniaLogout();
       const f = boardFrame();
       if (f) f.src = "about:blank";
       boardError = "";
-      lastCtx?.showToast("登录已过期，请重新登录 Ovynia 账号");
-      syncAuthDom(true);
+      lastCtx?.showToast("登录已过期，请点顶栏重新登录 Ovynia 账号");
+      syncAuthDom();
     } else {
       boardError = `免登录打开画布失败：${e instanceof Error ? e.message : String(e)}`;
     }
@@ -798,12 +642,12 @@ async function loadBoardViaCode(force: boolean): Promise<void> {
     syncAuthDom();
     if (boardLoadPending) {
       boardLoadPending = false;
-      if (cfg.token.trim() && cfg.token.trim() !== token) void loadBoardViaCode(true);
+      if (ovyniaLoggedIn() && ovyniaToken() !== token) void loadBoardViaCode(true);
     }
   }
 }
 function ensureBoardLoaded() {
-  if (cfg.token.trim()) void loadBoardViaCode(false);
+  if (ovyniaLoggedIn()) void loadBoardViaCode(false);
 }
 function openBoardDirect() {
   boardDirect = true;
@@ -815,152 +659,15 @@ function openBoardDirect() {
   syncAuthDom();
 }
 function refreshBoard(ctx: DesktopExtensionContext) {
-  if (cfg.token.trim()) {
+  if (ovyniaLoggedIn()) {
     void loadBoardViaCode(true); // 刷新走 canvas-code 重取一次性 URL
   } else if (boardDirect) {
     const f = boardFrame();
     if (f) f.src = BOARD_URL;
   } else {
-    showLogin = true;
-    syncAuthDom(true);
+    openOvyniaAccountModal();
     ctx.showToast("请先登录 Ovynia 账号，或点「直接打开画布」");
   }
-}
-
-function applyAuthSuccess(ctx: DesktopExtensionContext, data: Record<string, unknown>) {
-  const token = String(data.token ?? "");
-  if (!token) throw new Error("Ovynia 未返回登录 token，请重试。");
-  persistToken(token);
-  authUser = parseUser(data.user);
-  authCredits = parseCredits(data.credits);
-  if (authUser?.email) loginEmail = authUser.email;
-  showLogin = false;
-  loginBusy = false;
-  loginCode = "";
-  loginError = "";
-  loginNotice = "";
-  boardError = "";
-  boardLoaded = false;
-  boardLoadedEl = null;
-  boardDirect = false;
-  syncAuthDom(true);
-  ctx.showToast(`已登录 Ovynia${authUser?.email ? `（${authUser.email}）` : ""}`);
-  void loadBoardViaCode(true);
-}
-function readLoginEmail(): string {
-  const v = (document.getElementById("ov-login-email") as HTMLInputElement | null)?.value.trim() ?? loginEmail.trim();
-  loginEmail = v;
-  return v;
-}
-async function loginWithPassword(ctx: DesktopExtensionContext) {
-  if (loginBusy) return;
-  const email = readLoginEmail();
-  const password = (document.getElementById("ov-login-password") as HTMLInputElement | null)?.value ?? "";
-  if (!email.includes("@")) { setLoginMsg("请填写正确的邮箱地址。"); return; }
-  if (!password) { setLoginMsg("请填写账号密码。"); return; }
-  loginBusy = true;
-  setLoginMsg("");
-  syncAuthDom(true);
-  try {
-    const data = await desktopApi("/api/desktop/auth/login", { body: { email, password } });
-    applyAuthSuccess(ctx, data);
-  } catch (e) {
-    loginBusy = false;
-    syncAuthDom(true);
-    setLoginMsg(e instanceof Error ? e.message : String(e));
-  }
-}
-function startOtpCountdown() {
-  otpCountdown = 60;
-  if (otpTimer) clearInterval(otpTimer);
-  otpTimer = setInterval(() => {
-    otpCountdown -= 1;
-    const btn = document.getElementById("ov-otp-send") as HTMLButtonElement | null;
-    if (otpCountdown <= 0) {
-      otpCountdown = 0;
-      if (otpTimer) clearInterval(otpTimer);
-      otpTimer = undefined;
-      if (btn) { btn.disabled = loginBusy; btn.textContent = "发送验证码"; }
-    } else if (btn) {
-      btn.disabled = true;
-      btn.textContent = `${otpCountdown} 秒后重发`;
-    }
-  }, 1000);
-}
-async function sendOtp(ctx: DesktopExtensionContext) {
-  if (loginBusy || otpCountdown > 0) return;
-  const email = readLoginEmail();
-  if (!email.includes("@")) { setLoginMsg("请填写正确的邮箱地址。"); return; }
-  loginBusy = true;
-  setLoginMsg("");
-  syncAuthDom(true);
-  try {
-    await desktopApi("/api/desktop/auth/otp/send", { body: { email } });
-    loginBusy = false;
-    startOtpCountdown();
-    syncAuthDom(true);
-    setLoginMsg("", "验证码已发送，请查收邮箱。");
-    ctx.showToast("验证码已发送，请查收邮箱");
-  } catch (e) {
-    loginBusy = false;
-    syncAuthDom(true);
-    setLoginMsg(e instanceof Error ? e.message : String(e));
-  }
-}
-async function loginWithOtp(ctx: DesktopExtensionContext) {
-  if (loginBusy) return;
-  const email = readLoginEmail();
-  const code = ((document.getElementById("ov-login-code") as HTMLInputElement | null)?.value ?? loginCode).trim();
-  loginCode = code;
-  if (!email.includes("@")) { setLoginMsg("请填写正确的邮箱地址。"); return; }
-  if (!code) { setLoginMsg("请填写邮箱验证码。"); return; }
-  loginBusy = true;
-  setLoginMsg("");
-  syncAuthDom(true);
-  try {
-    const data = await desktopApi("/api/desktop/auth/otp/verify", { body: { email, code } });
-    applyAuthSuccess(ctx, data);
-  } catch (e) {
-    loginBusy = false;
-    syncAuthDom(true);
-    setLoginMsg(e instanceof Error ? e.message : String(e));
-  }
-}
-async function refreshMe(ctx: DesktopExtensionContext | null, manual: boolean) {
-  const token = cfg.token.trim();
-  if (!token) return;
-  try {
-    const data = await desktopApi("/api/desktop/me", { method: "GET", auth: true });
-    if (cfg.token.trim() !== token) return;
-    authUser = parseUser(data.user) ?? authUser;
-    authCredits = parseCredits(data.credits);
-    if (authUser?.email) loginEmail = authUser.email;
-    syncAuthDom();
-    if (manual) ctx?.showToast("Ovynia 账号信息已刷新");
-  } catch (e) {
-    if (cfg.token.trim() !== token) return;
-    if (is401(e)) {
-      clearAuth(true);
-      const f = boardFrame();
-      if (f && !boardDirect) f.src = "about:blank";
-      syncAuthDom(true);
-      ctx?.showToast("登录已过期，请重新登录 Ovynia 账号");
-    } else if (manual) {
-      ctx?.showToast(`刷新账号信息失败：${e instanceof Error ? e.message : String(e)}`);
-    }
-    // 启动时非 401 失败保留 token，账号区显示待刷新，可手动刷新
-  }
-}
-function logout(ctx: DesktopExtensionContext) {
-  clearAuth(false);
-  showLogin = false;
-  loginError = "";
-  loginNotice = "";
-  boardError = "";
-  const f = boardFrame();
-  if (f) f.src = "about:blank";
-  syncAuthDom(true);
-  ctx.showToast("已退出 Ovynia 账号");
 }
 
 function renderBoardEmbed(): string {
@@ -969,12 +676,11 @@ function renderBoardEmbed(): string {
   queueMicrotask(ensureBoardLoaded);
   return `<div class="ov-board">
     <div class="ov-board-bar">
-      <b>智能画布</b><span>Ovynia 网站板块 · 登录后免登录打开，积分与网站同步</span>
+      <b>智能画布</b><span>Ovynia 网站板块 · 顶栏登录后自动免登录打开</span>
       <span class="ov-toolbar-sp"></span>
       <span class="ov-auth-area" id="ov-auth-area">${renderAuthArea()}</span>
       <button class="ov-btn" data-ov-board-reload>刷新画布</button>
     </div>
-    <div id="ov-login-wrap">${renderLoginPanel()}</div>
     <div id="ov-board-notice-wrap">${renderBoardNotice()}</div>
     <iframe id="ov-board-frame" class="ov-board-frame" src="${boardDirect ? BOARD_URL : "about:blank"}"
       allow="clipboard-read; clipboard-write; fullscreen"
@@ -1016,13 +722,15 @@ const fingerprintTab: DesktopExtensionTab = {
 
 const extension: DesktopExtension = {
   id: "ovynia-creative-fingerprint",
-  preservedInputIds: ["ov-login-email", "ov-login-password", "ov-login-code"],
   desktopTabs: [creativeTab, fingerprintTab],
   init: () => {
-    // 启动时若已有 token，调 /me 刷新账号与积分；401 清 token 提示重登
-    if (authInitStarted) return;
-    authInitStarted = true;
-    if (cfg.token.trim()) void refreshMe(lastCtx, false);
+    initOvyniaAuth();
+    window.addEventListener(OVN_AUTH_EVENT, () => {
+      boardError = ""; boardLoaded = false; boardLoadedEl = null; boardDirect = false;
+      syncAuthDom();
+      if (ovyniaLoggedIn()) void loadBoardViaCode(true);
+      else { const f = boardFrame(); if (f) f.src = "about:blank"; }
+    });
   },
   bindEvents: (ctx) => { lastCtx = ctx; bindOnce(); },
   // 内嵌画布在场时跳过全量重渲染，避免 iframe 被反复重载丢状态；
