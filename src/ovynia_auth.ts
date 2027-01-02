@@ -89,6 +89,8 @@ export function openOvyniaAccountModal() {
   document.getElementById("ovn-auth-overlay")?.remove();
   let mode: "password" | "otp" = "password";
   let busy = false, countdown = 0;
+  // 草稿必须存变量：render() 会重建 innerHTML，只读 DOM 会在重渲染后拿到空值
+  let draftEmail = ovyniaUser()?.email ?? "", draftPassword = "", draftCode = "";
   let timer: ReturnType<typeof setInterval> | undefined;
   const overlay = document.createElement("div");
   overlay.id = "ovn-auth-overlay";
@@ -120,19 +122,24 @@ export function openOvyniaAccountModal() {
           <button id="ovn-tab-pw" style="${mode === "password" ? primary : btn};flex:1">邮箱密码</button>
           <button id="ovn-tab-otp" style="${mode === "otp" ? primary : btn};flex:1">邮箱验证码</button></div>
         <label style="display:block;font-size:13px;color:#aab4d8;margin-bottom:10px">邮箱
-          <input id="ovn-email" type="email" autocomplete="username" placeholder="Ovynia 账号邮箱" style="${input};margin-top:5px" value="${esc(user?.email ?? "")}"/></label>
+          <input id="ovn-email" type="email" autocomplete="username" placeholder="Ovynia 账号邮箱" style="${input};margin-top:5px" value="${esc(draftEmail)}"/></label>
         ${mode === "password"
           ? `<label style="display:block;font-size:13px;color:#aab4d8;margin-bottom:14px">密码
-               <input id="ovn-password" type="password" autocomplete="current-password" placeholder="账号密码" style="${input};margin-top:5px"/></label>`
+               <input id="ovn-password" type="password" autocomplete="current-password" placeholder="账号密码" style="${input};margin-top:5px" value="${esc(draftPassword)}"/></label>`
           : `<label style="display:block;font-size:13px;color:#aab4d8;margin-bottom:14px">验证码
                <span style="display:flex;gap:8px;margin-top:5px">
-                 <input id="ovn-code" inputmode="numeric" autocomplete="one-time-code" placeholder="邮箱验证码" style="${input};flex:1"/>
+                 <input id="ovn-code" inputmode="numeric" autocomplete="one-time-code" placeholder="邮箱验证码" style="${input};flex:1" value="${esc(draftCode)}"/>
                  <button id="ovn-send" style="${btn};white-space:nowrap" ${countdown > 0 || busy ? "disabled" : ""}>${countdown > 0 ? `${countdown} 秒后重发` : "发送验证码"}</button>
                </span></label>`}
         ${err ? `<p style="color:#ff8f8f;font-size:13px">${esc(err)}</p>` : ""}${msg ? `<p style="color:#8fe3b0;font-size:13px">${esc(msg)}</p>` : ""}
         <button id="ovn-submit" style="${primary};width:100%;padding:11px" ${busy ? "disabled" : ""}>${busy ? "登录中…" : "登录"}</button>`}
     </div>`;
     const $ = (id: string) => overlay.querySelector<HTMLElement>(`#${id}`);
+    const syncDraftsSafe = () => {
+      draftEmail = overlay.querySelector<HTMLInputElement>("#ovn-email")?.value ?? draftEmail;
+      draftPassword = overlay.querySelector<HTMLInputElement>("#ovn-password")?.value ?? draftPassword;
+      draftCode = overlay.querySelector<HTMLInputElement>("#ovn-code")?.value ?? draftCode;
+    };
     $("ovn-close")?.addEventListener("click", close);
     $("ovn-refresh")?.addEventListener("click", async () => {
       busy = true; render();
@@ -140,26 +147,36 @@ export function openOvyniaAccountModal() {
       catch (e) { busy = false; render("", e instanceof Error ? e.message : String(e)); }
     });
     $("ovn-logout")?.addEventListener("click", () => { ovyniaLogout(); render("已退出登录"); });
-    $("ovn-tab-pw")?.addEventListener("click", () => { mode = "password"; render(); });
-    $("ovn-tab-otp")?.addEventListener("click", () => { mode = "otp"; render(); });
-    const email = () => (overlay.querySelector<HTMLInputElement>("#ovn-email")?.value ?? "").trim();
+    $("ovn-tab-pw")?.addEventListener("click", () => { syncDraftsSafe(); mode = "password"; render(); });
+    $("ovn-tab-otp")?.addEventListener("click", () => { syncDraftsSafe(); mode = "otp"; render(); });
+    const syncDrafts = () => {
+      draftEmail = overlay.querySelector<HTMLInputElement>("#ovn-email")?.value ?? draftEmail;
+      draftPassword = overlay.querySelector<HTMLInputElement>("#ovn-password")?.value ?? draftPassword;
+      draftCode = overlay.querySelector<HTMLInputElement>("#ovn-code")?.value ?? draftCode;
+    };
+    overlay.querySelectorAll("input").forEach((i) => i.addEventListener("input", syncDrafts));
+    const email = () => { syncDrafts(); return draftEmail.trim(); };
     $("ovn-send")?.addEventListener("click", async () => {
       if (!email().includes("@")) { render("", "请填写正确的邮箱地址。"); return; }
+      const addr = email();
       busy = true; render();
       try {
-        await ovyniaApi("/api/desktop/auth/otp/send", { body: { email: email() } });
+        await ovyniaApi("/api/desktop/auth/otp/send", { body: { email: addr } });
         busy = false; countdown = 60; render("验证码已发送，请查收邮箱。");
         timer = setInterval(() => { countdown -= 1; if (countdown <= 0) { countdown = 0; if (timer) clearInterval(timer); } const b = $("ovn-send") as HTMLButtonElement | null; if (b) { b.disabled = countdown > 0; b.textContent = countdown > 0 ? `${countdown} 秒后重发` : "发送验证码"; } }, 1000);
       } catch (e) { busy = false; render("", e instanceof Error ? e.message : String(e)); }
     });
     const submit = async () => {
       if (busy) return;
-      if (!email().includes("@")) { render("", "请填写正确的邮箱地址。"); return; }
+      const addr = email(); const pw = draftPassword; const code = draftCode.trim();
+      if (!addr.includes("@")) { render("", "请填写正确的邮箱地址。"); return; }
+      if (mode === "password" && !pw) { render("", "请输入密码。"); return; }
+      if (mode === "otp" && !code) { render("", "请输入验证码。"); return; }
       busy = true; render();
       try {
         const data = mode === "password"
-          ? await ovyniaApi("/api/desktop/auth/login", { body: { email: email(), password: overlay.querySelector<HTMLInputElement>("#ovn-password")?.value ?? "" } })
-          : await ovyniaApi("/api/desktop/auth/otp/verify", { body: { email: email(), code: (overlay.querySelector<HTMLInputElement>("#ovn-code")?.value ?? "").trim() } });
+          ? await ovyniaApi("/api/desktop/auth/login", { body: { email: addr, password: pw } })
+          : await ovyniaApi("/api/desktop/auth/otp/verify", { body: { email: addr, code } });
         applyAuth(data); busy = false; render("登录成功，智能画布将免登录打开。");
       } catch (e) { busy = false; render("", e instanceof Error ? e.message : String(e)); }
     };
